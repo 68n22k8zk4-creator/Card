@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Хроники Пепла</title>
+<meta name="claude:search" content="Карточная пошаговая игра в стиле тёмного фэнтези против бота. Игрок выставляет карты героев с силой, ловкостью, защитой и умом, каждый раунд выпадает приоритетная характеристика, и карты сражаются. Тёмный интерфейс с золотыми рамками, анимациями атак и синтезированными звуками. Похоже на коллекционные карточные игры вроде Hearthstone или Gwent.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Philosopher:wght@400;700&family=Alegreya+Sans:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0c0a10;--ink:#efe6d6;--dim:#a49a8a;--gold:#d6aa5a;--gold2:#8a6a32;--blood:#c8323c;--mana:#5aa6e6;--panel:#17131d;--line:#3a2f24;
+--r-common:#8b8478;--r-rare:#4e8fe0;--r-epic:#a65ae6;--r-leg:#f0a73a;--cw:min(17.4vw,92px)}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+body{margin:0;background:radial-gradient(120% 70% at 50% 0%,#2a1218 0%,transparent 60%),radial-gradient(100% 60% at 50% 100%,#14182a 0%,transparent 60%),var(--bg);color:var(--ink);font:16px/1.4 'Alegreya Sans',system-ui,sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none;
+padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+h1,h2,h3,.ttl{font-family:'Philosopher',Georgia,serif;font-weight:700;margin:0}
+button{font:inherit;color:inherit;cursor:pointer}
+.btn{border:1px solid var(--gold2);background:linear-gradient(#3a2a18,#1d150d);color:#f5deb0;border-radius:10px;padding:12px 18px;min-height:44px;font-weight:700;letter-spacing:.02em;box-shadow:inset 0 1px 0 #ffffff22,0 4px 14px #0008}
+.btn:active{transform:translateY(1px)}
+.btn:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.btn.ghost{background:#0006;border-color:#5a4a36}
+.btn.big{font-size:19px;padding:15px 22px;width:100%}
+.hide{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#menu{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;z-index:5;
+background:radial-gradient(70% 45% at 50% 38%,#5a1a1a55,transparent 70%),linear-gradient(#0c0a10cc,#0c0a10f5)}
+#menu{overflow-y:auto;justify-content:flex-start;padding-top:calc(20px + env(safe-area-inset-top))}#menu .logo{width:min(46vw,190px);filter:drop-shadow(0 0 30px #c8323c55)}
+#menu h1{font-size:clamp(36px,10vw,52px);line-height:1.05;text-align:center;color:#f3d69c;text-shadow:0 2px 0 #4a2a10,0 0 24px #d6aa5a55}
+#menu p{margin:0 0 8px;color:var(--dim);text-align:center;max-width:340px}
+#menu .col{display:flex;flex-direction:column;gap:10px;width:min(100%,340px)}
+#menu .row{display:flex;gap:10px}#menu .row .btn{flex:1}
+#menu .ver{position:absolute;bottom:calc(10px + env(safe-area-inset-bottom));font-size:13px;color:#6b6155}
+</style>
+<div id="menu">
+  <svg class="logo" viewBox="0 0 300 150" aria-hidden="true"><defs><linearGradient id="lg1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f7dc9c"/><stop offset="1" stop-color="#8a5a22"/></linearGradient></defs>
+    <g fill="none" stroke="url(#lg1)" stroke-width="3"><path d="M150 12 L165 60 L150 140 L135 60 Z" fill="#2a1a12"/><path d="M95 58 H205" stroke-width="6" stroke-linecap="round"/><circle cx="150" cy="58" r="9" fill="#c8323c"/></g>
+    <g fill="#c8323c" opacity=".55"><circle cx="70" cy="70" r="2"/><circle cx="232" cy="44" r="2.5"/><circle cx="210" cy="96" r="1.6"/><circle cx="90" cy="110" r="1.8"/><circle cx="60" cy="38" r="1.4"/></g></svg>
+  <h1>Хроники Пепла</h1>
+  <p>Выбери героя, собери поле из бойцов и опустоши колоду первым.</p>
+  <div class="wallet"></div>
+  <div class="menuHero" id="menuHero"></div>
+  <div class="col">
+    <button class="btn big" id="bPlay">В бой</button>
+    <div class="mgrid"><button class="btn ghost" id="bDeck">Колода</button><button class="btn ghost" id="bHero">Герой</button><button class="btn ghost" id="bShop">Магазин</button><button class="btn ghost" id="bForge">Кузница</button></div>
+    <button class="btn ghost daily" id="bDaily"></button>
+    <div class="row3"><button class="btn ghost" id="bColl">Коллекция</button><button class="btn ghost" id="bRules">Правила</button><button class="btn ghost" id="bSet">Настройки</button></div>
+  </div>
+  <div class="ver">Этап 3 · аккаунты</div>
+</div>
+
+<style>
+#game{position:fixed;inset:0;display:grid;grid-template-rows:auto auto 1fr auto auto;padding:calc(6px + env(safe-area-inset-top)) 8px calc(6px + env(safe-area-inset-bottom));gap:4px;max-width:620px;margin:0 auto}
+.topbar{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:14px;color:var(--dim)}
+.topbar .pill{background:#0008;border:1px solid var(--line);border-radius:20px;padding:4px 10px;display:flex;gap:6px;align-items:center}
+.topbar .pill b{color:var(--ink)}
+.iconbtn{width:40px;height:40px;border-radius:50%;border:1px solid var(--line);background:#0008;display:grid;place-items:center;padding:0}
+.iconbtn svg{width:20px;height:20px}
+.hero{display:flex;align-items:center;gap:10px;background:linear-gradient(90deg,#1b141f,#120f16);border:1px solid var(--line);border-radius:14px;padding:6px 10px;position:relative}
+.hero .av{width:46px;height:46px;border-radius:50%;overflow:hidden;border:2px solid var(--gold2);flex:none;background:#000}
+.hero .av svg{width:100%;height:100%;display:block}
+.hero .info{flex:1}
+.hero .nm{font-family:'Philosopher',serif;font-weight:700;font-size:16px;display:flex;justify-content:space-between;gap:6px}
+.hero .nm span{color:var(--dim);font-family:'Alegreya Sans';font-weight:500;font-size:13px}
+.hpbar{height:10px;border-radius:6px;background:#000a;border:1px solid #3a1a1a;overflow:hidden;margin-top:4px;position:relative}
+.hpbar i{position:absolute;inset:0;width:100%;background:linear-gradient(90deg,#7a1018,#e04450);transition:width .4s}
+.hpbar em{position:absolute;inset:0;font-style:normal;font-size:10px;line-height:9px;text-align:center;font-weight:800;color:#fff;text-shadow:0 1px 2px #000}
+.hero.turn{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold2),0 0 18px #d6aa5a44}
+.hero .haste{font-size:12px;color:var(--mana);font-weight:700}
+.deckc{display:flex;flex-direction:column;align-items:center;font-size:11px;color:var(--dim);flex:none}
+.deckc .stack{width:30px;height:40px;border-radius:5px;border:1px solid var(--gold2);background:repeating-linear-gradient(45deg,#2a1a22 0 4px,#1a1016 4px 8px);display:grid;place-items:center;font-weight:800;color:#f3d69c;font-size:15px;box-shadow:2px 2px 0 #0008,4px 4px 0 #00000066}
+</style>
+<style>
+#menu .row3{display:flex;gap:10px}#menu .row3 .btn{flex:1;padding:12px 8px}
+.screen{position:fixed;inset:0;z-index:6;display:flex;flex-direction:column;background:radial-gradient(120% 70% at 50% 0%,#2a1218 0%,transparent 60%),var(--bg);padding:calc(10px + env(safe-area-inset-top)) 12px calc(10px + env(safe-area-inset-bottom));max-width:720px;margin:0 auto}
+.screen header{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+.screen header h2{font-size:26px;color:#f3d69c;flex:1}
+.tabs{display:flex;gap:6px;margin-bottom:10px}.tabs button{flex:1;min-height:42px;border-radius:10px;border:1px solid var(--line);background:#0006;font-weight:700}
+.tabs button.on{border-color:var(--gold);background:#d6aa5a22;color:#f3d69c}
+.grid{flex:1;overflow-y:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:10px;padding:4px 2px 20px;align-content:start}
+.grid .gc{position:relative;aspect-ratio:3/4.2}
+.grid .sub{grid-column:1/-1;font-family:'Philosopher',serif;font-weight:700;color:#cdb88a;font-size:17px;margin-top:6px}
+.hint2{color:var(--dim);font-size:14px;margin:0 0 8px}
+.wallet{display:flex;gap:10px;font-weight:800;font-size:15px;color:#f3d69c}.wallet span{display:flex;align-items:center;gap:4px;background:#0008;border:1px solid var(--line);border-radius:16px;padding:4px 10px}
+#menu .wallet{margin-bottom:2px}
+.menuHero{display:flex;gap:10px;align-items:center;width:min(100%,340px);background:#0006;border:1px solid var(--line);border-radius:14px;padding:8px 10px;font-size:14px;color:var(--dim)}.menuHero b{color:var(--ink);font-size:16px}
+.mh-av{width:48px;height:48px;border-radius:50%;overflow:hidden;border:2px solid var(--gold2);flex:none}.mh-av img{width:100%;height:100%;object-fit:cover;object-position:50% 18%}
+.stars{color:#f2c25a;letter-spacing:-1px}
+.mgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.daily{font-size:14px;color:var(--dim)}.daily.ready{color:#f3d69c;border-color:var(--gold);animation:glow 1.2s infinite alternate}
+.screen{overflow:hidden}.screen header .wallet span{padding:3px 8px;font-size:14px}
+.gc .own{position:absolute;right:-4px;top:-6px;z-index:5;background:#d6aa5a;color:#1a120a;font-style:normal;font-weight:800;font-size:12px;border-radius:10px;padding:1px 6px}
+.gc.unown{opacity:.35;filter:grayscale(.7)}
+.gc.indeck::after{content:'✓';position:absolute;left:50%;bottom:-6px;transform:translateX(-50%);z-index:5;background:#7ee29a;color:#06200e;font-weight:900;border-radius:10px;padding:0 8px;font-size:13px}
+.gc.indeck .card{outline:3px solid #7ee29a;outline-offset:1px}
+.shop{flex:1;overflow-y:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;padding-bottom:20px;align-content:start}
+.case{background:linear-gradient(#1d1622,#120e16);border:1px solid var(--line);border-radius:14px;padding:10px;display:flex;flex-direction:column;gap:6px;text-align:center}
+.case b{font-family:'Philosopher',serif;color:#f3d69c;font-size:16px}.case span{font-size:13px;color:var(--dim);flex:1}
+.case .btn{display:flex;align-items:center;justify-content:center;gap:6px;padding:8px}
+.cimg svg{width:100%;height:auto;max-height:90px}
+.reveal{display:grid;grid-template-columns:repeat(auto-fit,minmax(86px,1fr));gap:10px;margin:8px 0;perspective:800px}
+.rv{position:relative;aspect-ratio:3/4.2;cursor:pointer;transform-style:preserve-3d;transition:transform .6s}
+.rv .back,.rv .front{position:absolute;inset:0;backface-visibility:hidden;-webkit-backface-visibility:hidden}
+.rv .back{border-radius:10px;border:2px solid var(--gold2);background:repeating-linear-gradient(45deg,#2a1a22 0 6px,#1a1016 6px 12px);box-shadow:0 0 14px var(--rc)}
+.rv .front{transform:rotateY(180deg)}.rv.open{transform:rotateY(180deg)}
+.flist{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding-bottom:20px}
+.fg{display:grid;grid-template-columns:78px 18px 78px 1fr;gap:8px;align-items:center;background:#0006;border:1px solid var(--line);border-radius:12px;padding:8px}
+.fg.no{opacity:.6}.fc{position:relative;aspect-ratio:3/4.2}.fc em{position:absolute;right:-4px;top:-6px;z-index:5;background:#d6aa5a;color:#1a120a;font-style:normal;font-weight:800;font-size:12px;border-radius:10px;padding:1px 6px}
+.fg .arrow{color:#f3d69c;font-size:20px;text-align:center}.fi{font-size:13px;color:var(--dim)}.fi b{color:var(--ink);font-size:14px}.fi ul{margin:4px 0;padding-left:16px}.fi .btn{padding:8px 10px;min-height:40px;font-size:14px;width:100%}.need{color:#e0a060}
+@media(max-width:420px){.fg{grid-template-columns:62px 12px 62px 1fr;gap:6px}}
+.tabs .auto{flex:.7;color:#f3d69c}
+.okk{color:#7ee29a;font-weight:700}.bad{color:#e04450;font-weight:700}
+.hmain{display:flex;gap:14px;align-items:center;margin-bottom:10px}.hm-card{width:120px;aspect-ratio:3/4.2;position:relative;flex:none}
+.hm-stats{flex:1}.hm-stats div{display:flex;justify-content:space-between;border-bottom:1px solid var(--line);padding:6px 0}.hm-stats b{color:#f3d69c;font-size:20px}
+.slots{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:10px}.slotA{text-align:center;font-size:12px;color:var(--dim)}.slotA .gc{position:relative;aspect-ratio:3/4.2;margin-bottom:3px}
+.card.empty{border:1.5px dashed #5a4a36;background:#ffffff06;box-shadow:none}.card.empty .nm{background:none;color:var(--dim)}
+.sub2{font-family:'Philosopher',serif;font-weight:700;color:#cdb88a;margin:4px 0}
+.grid.hl{grid-template-columns:repeat(auto-fill,minmax(78px,1fr))}
+.grid.mini{grid-template-columns:repeat(auto-fill,minmax(80px,1fr));max-height:50vh}
+.rew{text-align:center;font-size:20px;font-weight:800;color:#f3d69c;display:flex;justify-content:center;gap:8px;align-items:center}
+.bigcard.sm{width:120px}
+</style>
+<div id="heroSel" class="screen hide">
+  <header><button class="iconbtn" data-back aria-label="Назад"><svg viewBox="0 0 24 24" fill="none" stroke="#d6aa5a" stroke-width="2"><path d="M15 5l-7 7 7 7"/></svg></button><h2>Выбери героя</h2></header>
+  <p class="hint2">У героя есть только ХП. Если ХП кончится — поражение.</p>
+  <div class="grid" id="heroGrid"></div>
+</div>
+<div id="coll" class="screen hide">
+  <header><button class="iconbtn" data-back aria-label="Назад"><svg viewBox="0 0 24 24" fill="none" stroke="#d6aa5a" stroke-width="2"><path d="M15 5l-7 7 7 7"/></svg></button><h2>Коллекция · <span id="collN"></span></h2></header>
+  <div class="tabs" id="collTabs"><button data-t="hero" class="on">Герои</button><button data-t="unit">Бойцы</button><button data-t="bonus">Бонусы</button></div>
+  <div class="grid" id="collGrid"></div>
+</div>
+<div id="shopScr" class="screen hide">
+  <header><button class="iconbtn" data-back aria-label="Назад"><svg viewBox="0 0 24 24" fill="none" stroke="#d6aa5a" stroke-width="2"><path d="M15 5l-7 7 7 7"/></svg></button><h2>Магазин</h2><div class="wallet"></div></header>
+  <div class="shop" id="shopGrid"></div>
+</div>
+<div id="forgeScr" class="screen hide">
+  <header><button class="iconbtn" data-back aria-label="Назад"><svg viewBox="0 0 24 24" fill="none" stroke="#d6aa5a" stroke-width="2"><path d="M15 5l-7 7 7 7"/></svg></button><h2>Кузница</h2><div class="wallet"></div></header>
+  <p class="hint2">Соедини две одинаковые карты с одинаковыми звёздами — получишь одну на звезду выше. Максимум ★★★★★.</p>
+  <div class="tabs" id="forgeTabs"><button data-t="unit" class="on">Бойцы</button><button data-t="bonus">Бонусы</button><button data-t="hero">Герои</button><button data-t="armor">Броня</button></div>
+  <div class="flist" id="forgeList"></div>
+</div>
+<div id="deckScr" class="screen hide">
+  <header><button class="iconbtn" data-back aria-label="Назад"><svg viewBox="0 0 24 24" fill="none" stroke="#d6aa5a" stroke-width="2"><path d="M15 5l-7 7 7 7"/></svg></button><h2>Колода</h2><div class="wallet"></div></header>
+  <p class="hint2" id="deckInfo"></p>
+  <div class="tabs" id="deckTabs"><button data-t="unit" class="on">Бойцы</button><button data-t="bonus">Бонусы</button><button id="bAuto" class="auto">Авто</button></div>
+  <div class="grid" id="deckGrid"></div>
+</div>
+<div id="heroScr" class="screen hide">
+  <header><button class="iconbtn" data-back aria-label="Назад"><svg viewBox="0 0 24 24" fill="none" stroke="#d6aa5a" stroke-width="2"><path d="M15 5l-7 7 7 7"/></svg></button><h2>Герой</h2><div class="wallet"></div></header>
+  <div class="hmain" id="heroMain"></div>
+  <div class="slots" id="slots"></div>
+  <div class="sub2">Твои герои — нажми, чтобы выбрать</div>
+  <div class="grid hl" id="heroList"></div>
+</div>
+<style>
+:root{--cw:min(19vw,11.2vh,104px)}
+.arena{display:flex;flex-direction:column;justify-content:center;gap:4px;position:relative;perspective:1100px}
+.board{display:flex;flex-direction:column;gap:4px;transition:transform .6s;transform-origin:50% 60%}
+body.fx-high .board{transform:rotateX(14deg) scale(.96)}
+body.fx-high .card{box-shadow:0 10px 14px -4px #000c,0 2px 0 #0008}
+#fx{position:fixed;inset:0;pointer-events:none;z-index:28;overflow:hidden}
+#fx .p{position:absolute;border-radius:50%;pointer-events:none}
+.slash{position:fixed;pointer-events:none;z-index:29}
+.side{display:flex;flex-direction:column;gap:4px}
+.row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;justify-items:center;position:relative}
+.row::before{content:attr(data-t);position:absolute;left:-2px;top:50%;transform:translateY(-50%) rotate(-90deg);transform-origin:center;font-size:10px;color:#5a5048;letter-spacing:.05em;width:0;white-space:nowrap;display:flex;justify-content:center}
+.slot{width:var(--cw);aspect-ratio:3/4.2;border-radius:10px;border:1px dashed #3a3040;background:#ffffff05;position:relative;transition:border-color .2s,background .2s}
+.slot.back{background:#5aa6e608;border-color:#2c3646}
+.slot.can{border:1.5px solid var(--gold);background:#d6aa5a1a;animation:glow 1.2s infinite alternate}
+.slot.adv{border:1.5px solid #e04450;background:#e044501a;animation:glow2 1.2s infinite alternate}
+@keyframes glow{to{box-shadow:0 0 14px #d6aa5a66}}
+@keyframes glow2{to{box-shadow:0 0 14px #e0445066}}
+.mid{height:40px;display:flex;align-items:center;justify-content:center;position:relative}
+.prio{display:flex;align-items:center;gap:8px;padding:6px 16px;border-radius:30px;background:linear-gradient(#2a1d10,#140e08);border:1px solid var(--gold2);font-family:'Philosopher',serif;font-weight:700;font-size:15px;color:#f3d69c;box-shadow:0 0 22px #d6aa5a33;white-space:nowrap}
+.prio svg{width:20px;height:20px}
+.prio.spin{animation:pulse .12s infinite alternate}
+@keyframes pulse{to{transform:scale(1.06)}}
+</style>
+<style>
+.card{position:absolute;inset:0;border-radius:10px;overflow:hidden;background:#120e14;border:2px solid var(--rc,#8b8478);box-shadow:0 4px 10px #000a;display:flex;flex-direction:column;cursor:pointer}
+.card .art{flex:1;position:relative;overflow:hidden}
+.card .art svg{position:absolute;inset:0;width:100%;height:100%}
+.card .nm{font-family:'Philosopher',serif;font-weight:700;font-size:10px;text-align:center;padding:1px 2px;background:#000c;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.3}
+.card .hp{position:absolute;top:2px;right:2px;min-width:22px;height:22px;padding:0 4px;border-radius:12px;background:radial-gradient(#e04450,#7a1018);border:1px solid #ffb0b0aa;font-weight:800;font-size:12px;display:grid;place-items:center;color:#fff;text-shadow:0 1px 1px #000;z-index:2}
+.card .cat{position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;background:#000b;border:1px solid #fff3;display:grid;place-items:center;z-index:2}
+.card .cat svg{width:13px;height:13px}
+.card .arm{position:absolute;top:25px;left:2px;min-width:20px;height:18px;border-radius:6px;background:#1c2430e6;border:1px solid #9aa8c0aa;font-size:10.5px;font-weight:800;display:flex;align-items:center;justify-content:center;gap:1px;padding:0 3px;z-index:2;color:#dfe8f5}
+.card .arm svg{width:9px;height:9px}
+.card .life{position:absolute;bottom:3px;left:3px;display:flex;gap:3px;z-index:2}
+.card .life i{width:7px;height:7px;border-radius:50%;background:#f3d69c;box-shadow:0 0 5px #d6aa5a}
+.card .lvl{position:absolute;bottom:2px;right:3px;font-size:9.5px;font-weight:800;color:#f3d69c;z-index:2;text-shadow:0 1px 2px #000}
+.card .stats{display:grid;grid-template-columns:repeat(3,1fr);background:#0a080c;border-top:1px solid #ffffff14}
+.card .stats div{display:flex;flex-direction:column;align-items:center;font-size:11px;font-weight:800;line-height:1.05;padding:2px 0}
+.card .stats svg{width:10px;height:10px;opacity:.75}
+.card .stats .on{background:#d6aa5a33;color:#ffe2a6}
+.card .stats .up{color:#7ee29a}.card .stats .down{color:#ff8a8a}
+.card .art .pic{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 22%}
+.card::after{content:'';position:absolute;inset:2px;border-radius:7px;border:1px solid #f3d69c33;pointer-events:none;z-index:3}
+.card.herocard .hpbig{position:absolute;bottom:26px;left:50%;transform:translateX(-50%);min-width:46px;height:30px;padding:0 8px;border-radius:16px;background:radial-gradient(#e04450,#6a0c14);border:1.5px solid #ffc0c0;font-weight:800;font-size:16px;display:flex;align-items:center;justify-content:center;gap:4px;color:#fff;z-index:2;text-shadow:0 1px 2px #000}
+.card .hpbig svg{position:static!important;width:14px!important;height:14px!important;inset:auto!important}
+.card.herocard .nm{font-size:11px;padding:3px 2px}
+.card.spell .rg{position:absolute;top:3px;left:50%;transform:translateX(-50%);width:9px;height:9px;rotate:45deg;background:var(--rc);z-index:2;box-shadow:0 0 6px var(--rc)}
+.card.spell .desc{min-height:30px;display:flex;align-items:center;justify-content:center;font-size:9.5px;text-align:center;padding:2px 3px 3px;background:#0a080c;color:#c8d8f0;line-height:1.15}
+.card.sel{outline:3px solid var(--gold);outline-offset:1px;transform:translateY(-8px)}
+.card.target{animation:tgt .8s infinite alternate}
+@keyframes tgt{to{box-shadow:0 0 0 3px #5aa6e6,0 0 18px #5aa6e6}}
+.card.fresh{animation:drop .35s cubic-bezier(.2,1.4,.4,1)}
+@keyframes drop{from{transform:translateY(-30px) scale(1.25);opacity:0}}
+.card.intr{inset:auto;width:64%;height:64%;right:-8%;z-index:4;transform:rotate(-5deg);box-shadow:0 6px 14px #000}
+.card.intr .stats,.card.intr .nm,.card.intr .lvl{display:none}
+.card.intr.mine{bottom:-10%;border-color:#6fd38a;box-shadow:0 0 0 2px #6fd38a55,0 6px 14px #000}
+.card.intr.foe{top:-10%;border-color:#e04450;box-shadow:0 0 0 2px #e0445055,0 6px 14px #000}
+.card.intr.solo{inset:0;width:auto;height:auto;transform:none}
+.card.intr.solo .stats,.card.intr.solo .nm{display:grid}.card.intr.solo .nm{display:block}
+.fx-dmg{position:fixed;z-index:30;font:800 24px 'Alegreya Sans';color:#ff5a64;text-shadow:0 2px 0 #000,0 0 10px #000;pointer-events:none;animation:float .9s ease-out forwards}
+.fx-dmg.heal{color:#7ee29a}.fx-dmg.buff{color:#ffd27a;font-size:18px}.fx-dmg.info{color:#cfd6de;font-size:15px}
+@keyframes float{from{transform:translate(-50%,-30%) scale(.6);opacity:0}20%{transform:translate(-50%,-60%) scale(1.25);opacity:1}to{transform:translate(-50%,-160%) scale(1);opacity:0}}
+.shake{animation:shake .32s}
+@keyframes shake{20%{transform:translateX(-5px) rotate(-2deg)}40%{transform:translateX(5px) rotate(2deg)}60%{transform:translateX(-3px)}80%{transform:translateX(3px)}}
+.hero{padding:4px 10px}.hero .av{width:40px;height:40px}
+.deckc{flex-direction:row;gap:8px}.deckc .sub{display:flex;flex-direction:column;align-items:center;gap:1px}
+.deckc .stack{width:26px;height:34px;font-size:14px}
+.deckc .hand{width:26px;height:34px;border-radius:5px;border:1px solid #5a4a36;background:#0008;display:grid;place-items:center;font-weight:800;color:#cfc3ae;font-size:14px}
+</style>
+<style>
+.tray-wrap{background:linear-gradient(#0000,#000a);border-top:1px solid var(--line);padding-top:4px}
+.hint{display:flex;align-items:center;gap:6px;min-height:44px;padding:0 2px 2px}
+.hint .txt{flex:1;font-size:14px;color:var(--dim);line-height:1.2}
+.hint .txt b{color:var(--ink)}
+.hint .btn{padding:8px 11px;min-height:40px;font-size:14px}
+.tray{display:flex;gap:7px;overflow-x:auto;scroll-snap-type:x mandatory;padding:10px 4px 4px;scrollbar-width:none}
+.tray::-webkit-scrollbar{display:none}
+.tray .tc{flex:none;width:var(--cw);aspect-ratio:3/4.2;position:relative;scroll-snap-align:start}
+.tray .tc.dis{opacity:.45}
+.tray .empty{color:var(--dim);font-size:14px;padding:20px 8px}
+</style>
+<style>
+#loginScr{justify-content:center;align-items:center;gap:12px;text-align:center}
+#loginScr h1{font-size:clamp(34px,9vw,48px);color:#f3d69c;text-shadow:0 0 24px #d6aa5a55}
+#loginScr form{display:flex;flex-direction:column;gap:10px;width:min(100%,320px)}
+#loginScr input{font:inherit;font-size:16px;min-height:48px;border-radius:10px;border:1px solid var(--gold2);background:#0008;color:var(--ink);padding:0 14px}
+#loginScr input:focus{outline:2px solid var(--gold)}
+#lErr{color:#ff8a8a;min-height:20px;font-size:14px}
+</style>
+<div id="loginScr" class="screen hide">
+  <h1 class="ttl">Хроники Пепла</h1>
+  <p class="hint2">Войди или создай аккаунт — прогресс сохранится на сервере.</p>
+  <form onsubmit="return false"><input id="lNick" autocomplete="username" placeholder="Ник" maxlength="16"><input id="lPass" type="password" autocomplete="current-password" placeholder="Пароль (от 6 символов)" maxlength="64">
+  <button class="btn big" id="bLogin" type="button">Войти</button><button class="btn ghost" id="bReg" type="button">Создать аккаунт</button></form>
+  <div id="lErr"></div>
+</div>
+<div id="game" class="hide">
+  <div class="topbar">
+    <button class="iconbtn" id="bExit" aria-label="Меню"><svg viewBox="0 0 24 24" fill="none" stroke="#d6aa5a" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+    <div class="pill">Раунд <b id="tRound">1</b></div>
+    <div class="pill"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#d6aa5a" stroke-width="2"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/></svg><b id="tTimer">10:00</b></div>
+    <button class="iconbtn" id="bMute" aria-label="Звук"></button>
+  </div>
+  <div class="hero" id="h1"></div>
+  <div class="arena"><div class="board">
+    <div class="side"><div class="row" id="r1b" data-t="тыл"></div><div class="row" id="r1f" data-t="фронт"></div></div>
+    <div class="mid"><div class="prio" id="prio">Выставляйте карты</div></div>
+    <div class="side"><div class="row" id="r0f" data-t="фронт"></div><div class="row" id="r0b" data-t="тыл"></div></div>
+  </div></div>
+  <div class="hero" id="h0"></div>
+  <div class="tray-wrap">
+    <div class="hint"><div class="txt" id="hint">Твой ход</div><button class="btn ghost hide" id="bInfo">Инфо</button><button class="btn hide" id="bUse">Применить</button><button class="btn ghost" id="bPass">Пропуск</button></div>
+    <div class="tray" id="tray"></div>
+  </div>
+</div>
+
+<style>
+.modal{position:fixed;inset:0;z-index:40;background:#000c;display:flex;align-items:center;justify-content:center;padding:20px;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
+.modal .box{background:linear-gradient(#1d1622,#120e16);border:1px solid var(--gold2);border-radius:16px;padding:20px;max-width:440px;width:100%;max-height:85vh;overflow:auto;box-shadow:0 20px 60px #000}
+.modal h2{font-size:26px;color:#f3d69c;margin-bottom:10px;line-height:1.1}
+.modal p,.modal li{color:#d8cdbb;font-size:15.5px}
+.modal ul{padding-left:18px;margin:8px 0}.modal li{margin-bottom:6px}
+.modal .act{display:flex;gap:10px;margin-top:14px}.modal .act .btn{flex:1}
+.bigcard{width:min(58vw,210px);aspect-ratio:3/4.2;position:relative;margin:0 auto 12px}
+.bigcard .card .nm{font-size:16px}.bigcard .card .stats div{font-size:17px;padding:4px 0}.bigcard .card .stats svg{width:15px;height:15px}
+.bigcard .card .hp{min-width:34px;height:34px;font-size:17px;top:6px;right:6px}.bigcard .card .cat{width:30px;height:30px;top:6px;left:6px}.bigcard .card .cat svg{width:18px;height:18px}
+.bigcard .card .arm{top:42px;left:6px;height:24px;font-size:14px}.bigcard .card .lvl{font-size:14px}.bigcard .card .life i{width:10px;height:10px}
+.bigcard .card .desc{font-size:14px;padding:6px}
+.seg{display:flex;gap:6px;margin:6px 0 14px}.seg button{flex:1;min-height:44px;border-radius:10px;border:1px solid var(--line);background:#0006}
+.seg button.on{border-color:var(--gold);background:#d6aa5a22;color:#f3d69c;font-weight:700}
+.res{font-size:44px;text-align:center;line-height:1.05;margin:4px 0 6px}
+.res.win{color:#f3d69c;text-shadow:0 0 30px #d6aa5a88}.res.lose{color:#e04450}
+.toast{position:fixed;left:50%;top:44%;transform:translate(-50%,-50%);z-index:35;background:#000d;border:1px solid var(--gold2);color:#f3d69c;border-radius:12px;padding:10px 18px;font-family:'Philosopher',serif;font-weight:700;font-size:18px;pointer-events:none;animation:toast 1.4s forwards;text-align:center;white-space:nowrap}
+@keyframes toast{0%{opacity:0;transform:translate(-50%,-30%)}15%,75%{opacity:1;transform:translate(-50%,-50%)}100%{opacity:0;transform:translate(-50%,-70%)}}
+</style>
+<div id="fx"></div>
+<div id="modal" class="modal hide"><div class="box" id="mbox"></div></div>
+
+<script src="shared.js"></script>
+<script src="client.js"></script>
+</body>
+</html>
