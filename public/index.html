@@ -46,12 +46,12 @@ background:radial-gradient(70% 45% at 50% 38%,#5a1a1a55,transparent 70%),linear-
   <div class="wallet"></div>
   <div class="menuHero" id="menuHero"></div>
   <div class="col">
-    <button class="btn big" id="bPlay">В бой</button>
+    <div class="mgrid"><button class="btn big" id="bPlay">Бой с ботом</button><button class="btn big" id="bFriend">Бой с другом</button></div>
     <div class="mgrid"><button class="btn ghost" id="bDeck">Колода</button><button class="btn ghost" id="bHero">Герой</button><button class="btn ghost" id="bShop">Магазин</button><button class="btn ghost" id="bForge">Кузница</button></div>
     <button class="btn ghost daily" id="bDaily"></button>
     <div class="row3"><button class="btn ghost" id="bColl">Коллекция</button><button class="btn ghost" id="bRules">Правила</button><button class="btn ghost" id="bSet">Настройки</button></div>
   </div>
-  <div class="ver">Этап 3 · аккаунты</div>
+  <div class="ver">Этап 4 · бой с другом</div>
 </div>
 
 <style>
@@ -247,6 +247,9 @@ body.fx-high .card{box-shadow:0 10px 14px -4px #000c,0 2px 0 #0008}
 #loginScr input{font:inherit;font-size:16px;min-height:48px;border-radius:10px;border:1px solid var(--gold2);background:#0008;color:var(--ink);padding:0 14px}
 #loginScr input:focus{outline:2px solid var(--gold)}
 #lErr{color:#ff8a8a;min-height:20px;font-size:14px}
+.codein{flex:1;font:inherit;font-size:22px;font-weight:800;letter-spacing:.2em;text-transform:uppercase;text-align:center;min-height:48px;border-radius:10px;border:1px solid var(--gold2);background:#0008;color:#f3d69c}
+.roomcode{font-size:46px;font-weight:800;letter-spacing:.2em;text-align:center;color:#f3d69c;text-shadow:0 0 24px #d6aa5a88;margin:8px 0}
+#menu .mgrid .big{font-size:17px;padding:14px 8px}
 </style>
 <div id="loginScr" class="screen hide">
   <h1 class="ttl">Хроники Пепла</h1>

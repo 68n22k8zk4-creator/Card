@@ -4,6 +4,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const S = require('./public/shared.js');
+const { WebSocketServer } = require('ws');
 
 const PORT = process.env.PORT || 3000;
 const DATA_DIR = process.env.DATA_DIR || (fs.existsSync('/data') ? '/data' : path.join(__dirname, 'data'));
@@ -113,4 +114,81 @@ app.post('/api/battle/end', auth, (req, res) => {
 });
 
 app.get('*', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
-app.listen(PORT, () => console.log('Хроники Пепла: порт ' + PORT + ', данные: ' + DATA_DIR));
+const server = app.listen(PORT, () => console.log('Хроники Пепла: порт ' + PORT + ', данные: ' + DATA_DIR));
+
+/* ---------- онлайн-бой с другом: комнаты по коду ---------- */
+// Создатель комнаты считает бой у себя, сервер пересылает ходы и выдаёт награды.
+const MIN_PVP_MS = +(process.env.MIN_PVP_MS || 60e3), MAX_PVP_REWARDS = 20;
+const PVP_REWARD = { win: [100, 2], lose: [40, 0], draw: [60, 0] };
+const rooms = new Map(); // код -> комната
+const CODE_ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const newCode = () => { let c; do { c = Array.from({ length: 5 }, () => CODE_ABC[crypto.randomInt(CODE_ABC.length)]).join(''); } while (rooms.has(c)); return c; };
+function loadout(u) {
+  const s = u.save, h = S.findIt(s, s.hero), T = S.heroTotalOf(s);
+  return { nick: u.nick, hero: { id: h.id, star: h.star }, hp: T.hp, def: T.def,
+    deck: s.deck.map(i => S.findIt(s, i)).filter(Boolean).map(x => ({ type: x.type, id: x.id, star: x.star })) };
+}
+function pvpReward(u, result) {
+  const day = new Date().toISOString().slice(0, 10);
+  if (u.pvpDay !== day) { u.pvpDay = day; u.pvpCount = 0; }
+  if (++u.pvpCount > MAX_PVP_REWARDS) return { gold: 0, gems: 0, err: 'Лимит наград за бои с друзьями на сегодня' };
+  const [g, m] = PVP_REWARD[result]; u.save.gold += g; u.save.gems += m;
+  if (result === 'win') u.save.w++; if (result === 'lose') u.save.l++;
+  return { gold: g, gems: m };
+}
+const send = (ws, o) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); };
+function finishRoom(room, hostResult, why) {
+  if (room.done) return; room.done = true; rooms.delete(room.code);
+  const short = Date.now() - room.started < MIN_PVP_MS;
+  const map = { 1: 'win', '-1': 'lose', 0: 'draw' };
+  for (const [ws, u, r] of [[room.host, room.hostUser, hostResult], [room.guest, room.guestUser, -hostResult]]) {
+    if (!u || (why === 'left' && r < 0)) continue; // вышедший ничего не получает
+    const rew = short ? { gold: 0, gems: 0, err: 'Бой слишком короткий — награда не выдана' } : pvpReward(u, map[r]);
+    send(ws, why === 'left' ? { t: 'left', reward: { t: 'reward', ...rew, save: u.save } } : { t: 'reward', ...rew, save: u.save });
+  }
+  persist();
+}
+const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 512 * 1024 });
+wss.on('connection', ws => {
+  ws.alive = true; ws.on('pong', () => { ws.alive = true; });
+  ws.on('message', raw => {
+    let m; try { m = JSON.parse(raw); } catch (e) { return; }
+    if (m.t === 'auth') {
+      const key = db.tokens[m.token]; if (!key || !db.users[key]) return send(ws, { t: 'err', msg: 'Нужно войти заново' });
+      ws.user = db.users[key]; return send(ws, { t: 'authed' });
+    }
+    if (!ws.user) return;
+    const room = ws.room;
+    switch (m.t) {
+      case 'create': {
+        if (room) leaveRoom(ws);
+        if (!S.deckValidOf(ws.user.save)) return send(ws, { t: 'err', msg: 'Колода не собрана' });
+        const r = { code: newCode(), host: ws, hostUser: ws.user, guest: null, guestUser: null, started: 0, done: false };
+        rooms.set(r.code, r); ws.room = r; return send(ws, { t: 'created', code: r.code });
+      }
+      case 'join': {
+        const r = rooms.get(String(m.code || '').toUpperCase());
+        if (!r || r.guest) return send(ws, { t: 'err', msg: 'Комната не найдена или уже занята' });
+        if (r.hostUser === ws.user) return send(ws, { t: 'err', msg: 'Это твоя же комната — дай код другу' });
+        if (!S.deckValidOf(ws.user.save)) return send(ws, { t: 'err', msg: 'Колода не собрана' });
+        if (room) leaveRoom(ws);
+        r.guest = ws; r.guestUser = ws.user; r.started = Date.now(); ws.room = r;
+        const a = loadout(r.hostUser), b = loadout(ws.user);
+        send(r.host, { t: 'start', role: 'host', me: a, foe: b });
+        send(ws, { t: 'start', role: 'guest', me: b, foe: a });
+        return;
+      }
+      case 'sync': if (room && ws === room.host && !room.done) send(room.guest, m); return;
+      case 'act': if (room && ws === room.guest && !room.done) send(room.host, { t: 'act', a: m.a }); return;
+      case 'end': if (room && ws === room.host && room.guest) finishRoom(room, Math.sign(+m.r || 0), 'end'); return;
+      case 'leave': leaveRoom(ws); return;
+    }
+  });
+  ws.on('close', () => leaveRoom(ws));
+});
+function leaveRoom(ws) {
+  const r = ws.room; if (!r) return; ws.room = null;
+  if (!r.guest) { rooms.delete(r.code); return; }
+  if (!r.done) finishRoom(r, ws === r.host ? -1 : 1, 'left');
+}
+setInterval(() => wss.clients.forEach(ws => { if (!ws.alive) return ws.terminate(); ws.alive = false; ws.ping(); }), 25e3);

@@ -169,6 +169,14 @@ function mkBonus(b,star=1){const bb=bonusStar(b,star);return{uid:++uid,kind:'bon
 function mkDeck(star=1){const d=[],st=()=>Math.max(1,Math.min(MAXSTAR,Math.round(star+(Math.random()-.5))));for(let i=0;i<11;i++)d.push(mkUnit(pickW(UNITS),st()));for(let i=0;i<5;i++)d.push(mkBonus(pickW(BONUS),st()));return shuffle(d)}
 function myDeck(){return shuffle(SAVE.deck.map(inv).filter(Boolean).map(it=>it.type==='unit'?mkUnit(UNIT_BY_ID[it.id],it.star):mkBonus(BONUS_BY_ID[it.id],it.star)))}
 function mkPlayer(hero,bot,hp,def,pile){return{hero,name:hero.name,bot,heroHp:hp,heroMax:hp,heroDef:def,pile,hand:[],out:0,front:Array(COLS).fill(null),back:Array(COLS).fill(null),adv:Array(COLS).fill(null),hasteNext:false,shield:-1}}
+function deckFrom(lo){return shuffle(lo.deck.map(it=>it.type==='unit'?mkUnit(UNIT_BY_ID[it.id],it.star):mkBonus(BONUS_BY_ID[it.id],it.star)))}
+function newGamePvp(me,foe){
+ const mk=(lo,bot)=>{const P=mkPlayer(HERO_BY_ID[lo.hero.id],bot,lo.hp,lo.def,deckFrom(lo));P.nick=lo.nick;P.name=lo.nick+' · '+HERO_BY_ID[lo.hero.id].name;return P};
+ const g={round:0,turn:-1,over:false,prio:null,forced:null,lastPrio:[],sel:null,end:Date.now()+10*60000,timeUp:false,avg:1,p:[mk(me,false),mk(foe,false)]};
+ g.p[1].remote=true;
+ g.p.forEach(P=>{while(P.hand.length<HAND&&P.pile.length)P.hand.push(P.pile.pop())});
+ return g;
+}
 function newGame(){
  const hi=inv(SAVE.hero),h=HERO_BY_ID[hi.id],T=heroTotal(),others=HEROES.filter(x=>x.id!==h.id);
  const its=SAVE.deck.map(inv).filter(Boolean),avg=its.reduce((s,x)=>s+x.star,0)/its.length||1;
@@ -273,6 +281,7 @@ async function projectile(a,b,kind,color){
 const FAMFX={archer:['arrow','#bfeaff'],mage:['orb','#8ab8ff'],fairy:['orb','#ff9af0'],demon:['orb','#ff6a2a']};
 async function attackAnim(src,fromEl,toEl){
  if(!fromEl||!toEl)return;
+ if(MODE==='host'){const cu=toEl.closest('.card'),hh=toEl.closest('.hero');emit('atk',{s:src.uid,to:cu?{uid:+cu.dataset.uid}:{side:hh?+hh.id.slice(1):0}})}
  const a=center(fromEl),b=center(toEl);
  if(!FXON()){sfx('hit');return}
  if(src.cat==='ranged'){
@@ -323,23 +332,24 @@ async function placeUnit(pi,c,l){
  const P=G.p[pi],E=G.p[1-pi],z=c.cat==='melee'?'front':'back';
  removeFromHand(P,c);c.life=1+lifeOf(c);P[z][l]=c;
  renderRows();renderHero(pi);if(pi===0)renderTray();
- sfx('place');await placeAnim(cardEl(c.uid));
+ emit('place',{uid:c.uid},1);sfx('place');await placeAnim(cardEl(c.uid));
  if(z==='front'&&E.adv[l]){
   const t=E.adv[l],d=ambushOf(c);await sleep(150);
   await attackAnim(c,cardEl(c.uid),cardEl(t.uid));
-  t.hp-=d;sfx('hit');floatText(cardEl(t.uid),'-'+d);shake(cardEl(t.uid));toast('Засада!');
+  t.hp-=d;sfx('hit');floatText(cardEl(t.uid),'-'+d);shake(cardEl(t.uid));toast('Засада!');emit('toast',{text:'Засада!'});emit('state',{},1);
   await sleep(200);await processDeaths();renderRows();
  }
 }
 function advance(pi,l){
  const P=G.p[pi],c=P.front[l];if(!c||P.adv[l])return;
- P.front[l]=null;P.adv[l]=c;sfx('swing');renderRows();
+ P.front[l]=null;P.adv[l]=c;sfx('swing');renderRows();emit('adv',{uid:c.uid,pi},1);
  const el=cardEl(c.uid);if(el&&FXON())el.animate([{translate:`0 ${pi?-90:90}px`,opacity:.3},{translate:'0 0',opacity:1}],{duration:380/CFG.speed,easing:'ease-out'});
  if(pi===1)toast(`${c.name} наступает`);
 }
 async function castSpell(pi,c,tu){
  const P=G.p[pi],E=G.p[1-pi],b=c.b,v=b.v;removeFromHand(P,c);b._pi=pi;sfx('spell');
  const t=tu!=null?locate(tu):null,tc=t&&t.c;
+ emit('spell',{pi,id:c.id,star:c.star,tuid:tu},1);
  if(pi===1)toast('Враг: '+b.name);
  await spellAnim(b,tc?cardEl(tc.uid):null,b.fx==='hstrike'?$('h'+(1-pi)).querySelector('.av'):b.fx==='hheal'||b.fx==='herosh'||b.fx==='haste'?$('h'+pi).querySelector('.av'):null);
  const ft=(x,s,cl)=>floatText(cardEl(x.uid),s,cl);
@@ -364,7 +374,7 @@ async function castSpell(pi,c,tu){
   case'herosh':P.shield=G.round;break;
  }
  renderHero(0);renderHero(1);if(pi===0)renderTray();
- await processDeaths();checkEnd();
+ emit('state',{},1);await processDeaths();checkEnd();
 }
 function resetCard(c){c.buff=0;c.bon={s:0,l:0,u:0};c.armorB=0;c.hp=c.maxHp;c.life=0;c.frozen=-1}
 const canAdvance=(P,l)=>P.front[l]&&!P.adv[l];
@@ -374,7 +384,9 @@ function draw(pi){const P=G.p[pi];let n=0;while(P.hand.length<HAND&&P.pile.lengt
 /* ---- игрок ---- */
 let resolveAct=null,busy=false;
 const IDLE='<b>Твой ход.</b> Карта из руки или тапни своего ближника, чтобы наступать';
-function playerAct(){return new Promise(r=>{resolveAct=r;clearSel();renderTray()})}
+let turnTimer=null;
+function playerAct(){return new Promise(r=>{resolveAct=r;clearSel();renderTray();
+ if(MODE==='host'){clearTimeout(turnTimer);turnTimer=setTimeout(()=>{if(resolveAct===r&&!busy){toast('Время хода вышло');finishPlayer()}},TURN_MS)}})}
 function clearSel(){if(G)G.sel=null;$('bUse').classList.add('hide');$('bInfo').classList.add('hide');setHint(resolveAct?IDLE:'');markTargets()}
 function finishPlayer(){const r=resolveAct;resolveAct=null;clearSel();if(G)renderTray();if(r)r()}
 function selectHand(c){
@@ -393,13 +405,27 @@ $('tray').addEventListener('click',e=>{
  if(G.sel&&G.sel.c&&G.sel.c.uid===c.uid){clearSel();renderTray()}else selectHand(c);
 });
 $('bInfo').onclick=()=>{const s=G&&G.sel;if(s)openCard(s.c.uid)};
-$('bUse').onclick=async()=>{
- const s=G&&G.sel;if(!s||!resolveAct||busy)return;busy=true;
- if(s.mode==='hand'&&s.c.tgt==='none'){await castSpell(0,s.c,null);busy=false;finishPlayer()}
- else if(s.mode==='adv'){advance(0,s.l);busy=false;finishPlayer()}
- busy=false;
+$('bUse').onclick=()=>{
+ const s=G&&G.sel;if(!s||!resolveAct||busy)return;
+ if(s.mode==='hand'&&s.c.tgt==='none')playerDo({k:'spell',uid:s.c.uid,tuid:null});
+ else if(s.mode==='adv')playerDo({k:'adv',l:s.l});
 };
-$('bPass').onclick=()=>{if(resolveAct&&!busy){sfx('click');toast('Пропуск хода');finishPlayer()}};
+$('bPass').onclick=()=>{if(resolveAct&&!busy){sfx('click');toast('Пропуск хода');playerDo({k:'pass'})}};
+async function playerDo(a){
+ if(busy||!resolveAct)return;busy=true;
+ if(MODE==='guest'){netSend({t:'act',a});resolveAct=null;clearSel();renderTray();setHint('Ход отправлен…');busy=false;return}
+ await execAction(0,a);busy=false;clearTimeout(turnTimer);finishPlayer();
+}
+async function execAction(pi,a){
+ const P=G.p[pi];if(!a||typeof a!=='object')return false;
+ if(a.k==='pass')return true;
+ if(a.k==='adv'){if(!(a.l>=0&&a.l<COLS)||!canAdvance(P,a.l))return false;advance(pi,a.l);return true}
+ const c=P.hand.find(x=>x.uid===a.uid);if(!c||!canUse(P,c))return false;
+ if(a.k==='place'){if(c.kind!=='unit')return false;const z=c.cat==='melee'?'front':'back';if(!(a.l>=0&&a.l<COLS)||P[z][a.l])return false;await placeUnit(pi,c,a.l);return true}
+ if(a.k==='spell'){if(c.kind!=='bonus')return false;if(c.tgt==='none'){await castSpell(pi,c,null);return true}
+  const t=locate(a.tuid);if(!t||t.zone==='hand'||t.pi!==(c.tgt==='own'?pi:1-pi))return false;await castSpell(pi,c,a.tuid);return true}
+ return false;
+}
 document.querySelector('.arena').addEventListener('click',async e=>{
  if(!G||busy)return;
  const slot=e.target.closest('.slot');if(!slot)return;
@@ -407,9 +433,9 @@ document.querySelector('.arena').addEventListener('click',async e=>{
  const cel=e.target.closest('.card'),tapped=cel?locate(+cel.dataset.uid):null;
  const s=G.sel,P=G.p[0];
  if(resolveAct&&s){
-  if(s.mode==='hand'&&s.c.kind==='unit'&&p===0&&z===(s.c.cat==='melee'?'front':'back')&&!P[z][l]){busy=true;await placeUnit(0,s.c,l);busy=false;finishPlayer();return}
-  if(s.mode==='hand'&&s.c.kind==='bonus'&&tapped&&tapped.zone!=='hand'&&tapped.pi===(s.c.tgt==='own'?0:1)){busy=true;await castSpell(0,s.c,tapped.c.uid);busy=false;finishPlayer();return}
-  if(s.mode==='adv'&&p===1&&z==='front'&&l===s.l){advance(0,l);finishPlayer();return}
+  if(s.mode==='hand'&&s.c.kind==='unit'&&p===0&&z===(s.c.cat==='melee'?'front':'back')&&!P[z][l]){playerDo({k:'place',uid:s.c.uid,l});return}
+  if(s.mode==='hand'&&s.c.kind==='bonus'&&tapped&&tapped.zone!=='hand'&&tapped.pi===(s.c.tgt==='own'?0:1)){playerDo({k:'spell',uid:s.c.uid,tuid:tapped.c.uid});return}
+  if(s.mode==='adv'&&p===1&&z==='front'&&l===s.l){playerDo({k:'adv',l});return}
  }
  if(resolveAct&&tapped&&tapped.pi===0&&tapped.zone==='front'&&!(s&&s.mode==='hand')){
   if(s&&s.mode==='adv'&&s.l===tapped.l){clearSel();return}
@@ -466,8 +492,8 @@ function rollPrio(){
  if(L.length>=2&&L[0]===L[1])pool=pool.filter(k=>k!==L[0]);
  const k=pool[rnd(pool.length)];G.lastPrio=[k,...L].slice(0,2);return k;
 }
-async function revealPrio(){
- const k=rollPrio();
+async function revealPrio(k){
+ if(k===undefined){k=rollPrio();emit('prio',{k})}
  if(FXON())for(let i=0;i<10;i++){setPrio(ST[i%3][0],true);sfx('tick');await sleep(70+i*14)}
  G.prio=k;setPrio(k,false);sfx('reveal');renderRows();
  const p=center($('prio'));ring(p.x,p.y,'#d6aa5a',160);
@@ -501,6 +527,7 @@ function planAttacks(k){
  return A;
 }
 async function killAnim(c,burned){
+ emit('death',{uid:c.uid,burned});
  const el=cardEl(c.uid);if(!el||!FXON())return;el.style.zIndex=10;
  const r=center(el);
  if(burned)burst(r.x,r.y,'#ff8a2a',22,60,true);else burst(r.x,r.y,'#8a8a9a',10,40);
@@ -513,16 +540,16 @@ async function processDeaths(){
    c.deaths++;resetCard(c);
    const burned=ST.every(([s])=>c[s]<=0);
    await killAnim(c,burned);P[z][l]=null;
-   if(burned){sfx('burn');toast(`${c.name} сгорает!`);P.out++}
+   if(burned){sfx('burn');toast(`${c.name} сгорает!`);emit('toast',{text:`${c.name} сгорает!`});P.out++}
    else{sfx('death');P.pile.splice(rnd(P.pile.length+1),0,c)}
-   renderRows();renderHero(pi);
+   renderRows();renderHero(pi);emit('state',{},1);
   }}
 }
 async function resolveRound(){
  G.turn=-1;renderHero(0);renderHero(1);setHint('Раунд завершён…');
  await sleep(250);await revealPrio();
  const A=planAttacks(G.prio);
- if(!A.length){toast('Никто не атакует');await sleep(500)}
+ if(!A.length){toast('Никто не атакует');emit('toast',{text:'Никто не атакует'});await sleep(500)}
  for(const at of A){
   const fromEl=cardEl(at.src.uid);
   const toEl=at.hero?$('h'+at.tp).querySelector('.av'):cardEl(at.tgt.uid);
@@ -533,17 +560,18 @@ async function resolveRound(){
   }else{const d=Math.max(1,at.dmg-armorOf(at.tgt));at.tgt.hp-=d;sfx(d>=8?'crit':'hit');
    const hp=toEl&&toEl.querySelector('.hp');if(hp)hp.textContent=Math.max(0,at.tgt.hp);
    shake(toEl);floatText(toEl,'-'+d)}
+  emit('state',{quiet:1},1);
   await sleep(200);
  }
  await processDeaths();
  for(let pi=0;pi<2;pi++){const P=G.p[pi];
   for(const z of['front','back','adv'])for(let l=0;l<COLS;l++){const c=P[z][l];if(!c)continue;
    c.life--;if(c.life>0)continue;
-   const el=cardEl(c.uid);floatText(el,'в отбой','info');
+   const el=cardEl(c.uid);floatText(el,'в отбой','info');emit('expire',{uid:c.uid});
    if(el&&FXON())await el.animate([{opacity:1},{opacity:0,translate:`0 ${pi?-40:40}px`}],{duration:380/CFG.speed}).finished.catch(()=>{});
    P[z][l]=null;P.out++;resetCard(c);
   }}
- G.prio=null;setPrio(null);renderAll();await sleep(200);
+ G.prio=null;setPrio(null);renderAll();emit('state',{},1);await sleep(200);
 }
 
 /* ================= ЦИКЛ ================= */
@@ -551,9 +579,12 @@ async function takeTurn(pi){
  const P=G.p[pi];let n=P.hasteNext?2:1;P.hasteNext=false;
  G.turn=pi;draw(pi);renderHero(0);renderHero(1);if(pi===0)sfx('turn');
  for(let i=0;i<n&&!G.over;i++){
-  if(!canAct(pi)){toast(pi?'Враг пропускает ход':'Нет доступных действий');await sleep(600);break}
+  if(!canAct(pi)){toast(pi?'Враг пропускает ход':'Нет доступных действий');emit('toast',{text:pi?'Нет доступных действий':'Соперник пропускает ход'});emit('state',{},1);await sleep(600);break}
   if(n>1&&pi===0)toast(`Действие ${i+1} из 2`);
-  if(pi===1){setHint('Ход врага…');await botAct(1)}else await playerAct();
+  emit('turn',{pi,i,n},1);
+  if(G.p[pi].bot){setHint('Ход врага…');await botAct(pi)}
+  else if(G.p[pi].remote){setHint('Ход соперника…');await remoteTurn(pi)}
+  else await playerAct();
  }
 }
 function checkEnd(){
@@ -593,24 +624,25 @@ async function startGame(){
  if(!deckValid()){showModal(`<h2>Колода не собрана</h2><p>Нужно ${DECK_N} карт: минимум ${DECK_MINU} бойцов и не больше ${DECK_MAXB} бонусов.</p><div class="act"><button class="btn ghost" data-a="close">Закрыть</button><button class="btn" data-a="todeck">К колоде</button></div>`);return}
  ac();BATTLE_ID=null;
  if(NET.online){try{BATTLE_ID=(await api('/api/battle/start',{})).bid}catch(e){fail(e);return}}
- uid=0;G=newGame();resolveAct=null;busy=false;
+ MODE='bot';uid=0;G=newGame();resolveAct=null;busy=false;
  hideScreens();$('menu').classList.add('hide');$('game').classList.remove('hide');$('tTimer').style.color='';
  setPrio(null);renderAll();clearInterval(timerInt);timerInt=setInterval(tickTimer,500);tickTimer();loop();
 }
 function finish(r,why){
- if(G.over)return;G.over=true;resolveAct=null;clearInterval(timerInt);renderHero(0);renderHero(1);
+ if(G.over)return;G.over=true;resolveAct=null;clearInterval(timerInt);clearTimeout(turnTimer);renderHero(0);renderHero(1);
+ if(MODE==='host'){emit('end',{r,why});netSend({t:'end',r})}
  sfx(r>0?'win':'lose');
  const result=r>0?'win':r<0?'lose':'draw';
  if(r>0&&FXON())for(let i=0;i<4;i++)setTimeout(()=>burst(innerWidth*(.2+Math.random()*.6),innerHeight*(.2+Math.random()*.4),['#f3d69c','#e04450','#5aa6e6','#7ee29a'][i],26,120),i*220);
  showModal(`<div class="res ${r>0?'win':'lose'} ttl">${r>0?'Победа':r<0?'Поражение':'Ничья'}</div><p style="text-align:center">${why}</p>
  <p style="text-align:center;color:var(--dim);font-size:14px">Раундов: ${G.round} · ХП героя: ${Math.max(0,G.p[0].heroHp)} — ${Math.max(0,G.p[1].heroHp)} · Колода: ${G.p[0].pile.length} — ${G.p[1].pile.length}</p>
  <div class="rew" id="rew">Награда…</div><div id="drop"></div>
- <div class="act"><button class="btn ghost" data-a="menu">В меню</button><button class="btn" data-a="again">Ещё бой</button></div>`);
+ <div class="act"><button class="btn ghost" data-a="menu">В меню</button>${MODE==='bot'?'<button class="btn" data-a="again">Ещё бой</button>':''}</div>`);
  giveReward(result);
 }
 async function giveReward(result){
  let r;
- try{r=NET.online?await api('/api/battle/end',{bid:BATTLE_ID,result}):ACTIONS.reward(SAVE,{result});if(r.save)SAVE=r.save;persist()}
+ try{r=MODE!=='bot'?await pvpReward():NET.online?await api('/api/battle/end',{bid:BATTLE_ID,result}):ACTIONS.reward(SAVE,{result});if(r.save)SAVE=r.save;persist()}
  catch(e){const el=$('rew');if(el)el.innerHTML=`<span style="font-size:14px;color:var(--dim)">${e.message}</span>`;return}
  const el=$('rew');if(el)el.innerHTML=`${COIN}+${r.gold} ${r.gems?GEM+'+'+r.gems:''}`;
  const d=$('drop');if(d&&r.drop)d.innerHTML=`<p style="text-align:center">Трофей:</p><div class="bigcard sm">${itemCard(r.drop)}</div>`;
@@ -689,7 +721,7 @@ function openSettings(){
  ${NET.online?`<p>Аккаунт: <b>${NET.nick}</b></p>`:'<p class="hint2">Офлайн-режим: прогресс хранится только на этом устройстве.</p>'}
  <div class="act">${NET.online?'<button class="btn ghost" data-a="logout">Выйти</button>':''}<button class="btn" data-a="close">Готово</button></div>`);
 }
-function toMenu(){G=null;resolveAct=null;clearInterval(timerInt);hideScreens();$('game').classList.add('hide');$('menu').classList.remove('hide')}
+function toMenu(){pvpClose();G=null;resolveAct=null;clearInterval(timerInt);hideScreens();$('game').classList.add('hide');$('menu').classList.remove('hide')}
 function renderMute(){$('bMute').innerHTML=muted?IC.mute:IC.snd}
 $('bMute').onclick=()=>{muted=!muted;try{localStorage.setItem('cp_mute',muted?'1':'0')}catch(e){}renderMute();sfx('click')};
 $('bPlay').onclick=()=>{ac();sfx('click');startGame()};
@@ -848,6 +880,119 @@ $('slots').onclick=e=>{const g=e.target.closest('[data-slot]');if(!g)return;cons
 $('mbox').addEventListener('click',async e=>{const b=e.target.closest('[data-eq]');if(!b)return;const[s,i]=b.dataset.eq.split('|');hideModal();try{await act('setArmor',{slot:s,iid:+i||null});sfx('place')}catch(er){fail(er)}renderHeroScr()});
 
 const ownedCount=(type,id)=>SAVE.inv.filter(x=>x.type===type&&x.id===id).length;
+
+/* ================= ОНЛАЙН-БОЙ С ДРУГОМ ================= */
+// Создатель комнаты (host) считает бой, гость (guest) получает состояние и отправляет свои ходы.
+var MODE='bot';
+const TURN_MS=60000;
+let WS=null,syncQ=[],syncBusy=false,pendingAct=null,rewardWait=null,PVP_REW=null,lobbyCode=null;
+function netSend(o){if(WS&&WS.readyState===1)WS.send(JSON.stringify(o))}
+function snap(){return{round:G.round,turn:G.turn,over:G.over,prio:G.prio,forced:G.forced,timeUp:G.timeUp,lastPrio:G.lastPrio,rem:G.end-Date.now(),p:G.p}}
+function emit(ev,d={},withState){if(MODE!=='host'||!G)return;netSend({t:'sync',ev,d,s:withState?snap():null})}
+function connectWS(){
+ return new Promise((res,rej)=>{
+  if(WS&&WS.readyState===1)return res();
+  const w=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws');WS=w;
+  const to=setTimeout(()=>rej(new Error('Нет связи с сервером')),8000);
+  w.onopen=()=>netSend({t:'auth',token:NET.token});
+  w.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch(er){return}if(m.t==='authed'){clearTimeout(to);res();return}onWS(m)};
+  w.onerror=()=>{clearTimeout(to);rej(new Error('Нет связи с сервером'))};
+  w.onclose=()=>{if(WS===w)WS=null;if(MODE!=='bot'&&G&&!G.over){toast('Связь с сервером потеряна');finish(0,'Связь потеряна')}};
+ });
+}
+function pvpClose(){MODE='bot';syncQ=[];pendingAct=null;lobbyCode=null;if(WS){const w=WS;WS=null;try{netSend({t:'leave'});w.close()}catch(e){}}}
+
+/* ---- лобби ---- */
+function openLobby(){
+ if(!NET.online){toast('Бой с другом работает только на сервере');return}
+ if(!deckValid()){toast('Сначала собери колоду');return}
+ showModal(`<h2>Бой с другом</h2><p>Создай комнату и отправь другу код, или введи код друга.</p>
+ <div class="act"><button class="btn" data-a="mkroom">Создать комнату</button></div>
+ <p style="margin-top:14px">Код комнаты</p><div class="act" style="margin-top:4px"><input id="roomCode" class="codein" maxlength="5" autocomplete="off" autocapitalize="characters" placeholder="ABCDE"><button class="btn" data-a="joinroom">Войти</button></div>
+ <p class="hint2" id="lobbyMsg"></p><div class="act"><button class="btn ghost" data-a="cancelroom">Закрыть</button></div>`);
+}
+async function lobbyAct(a){
+ const msg=t=>{const e=$('lobbyMsg');if(e)e.textContent=t};
+ if(a==='cancelroom'){pvpClose();hideModal();return}
+ try{await connectWS()}catch(e){msg(e.message);return}
+ if(a==='mkroom')netSend({t:'create'});
+ if(a==='joinroom'){const c=($('roomCode').value||'').trim().toUpperCase();if(c.length<4){msg('Введи код из 5 символов');return}netSend({t:'join',code:c});msg('Подключаемся…')}
+}
+$('mbox').addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b&&['mkroom','joinroom','cancelroom'].includes(b.dataset.a)){sfx('click');lobbyAct(b.dataset.a)}});
+function onWS(m){
+ if(m.t==='err'){const e=$('lobbyMsg');if(e&&!$('modal').classList.contains('hide'))e.textContent=m.msg;else toast(m.msg);return}
+ if(m.t==='created'){lobbyCode=m.code;showModal(`<h2>Комната создана</h2><p>Отправь другу код:</p><div class="roomcode">${m.code}</div><p class="hint2">Ждём, когда друг войдёт… Бой начнётся сам.</p><div class="act"><button class="btn ghost" data-a="copycode">Скопировать</button><button class="btn ghost" data-a="cancelroom">Отмена</button></div>`);return}
+ if(m.t==='start'){hideModal();startPvp(m);return}
+ if(m.t==='sync'){if(MODE==='guest'){syncQ.push(m);runQ()}return}
+ if(m.t==='act'){if(MODE==='host'&&pendingAct){const r=pendingAct;pendingAct=null;r(m.a)}return}
+ if(m.t==='reward'){PVP_REW=m;if(rewardWait){const r=rewardWait;rewardWait=null;r(m)}return}
+ if(m.t==='left'){if(m.reward){PVP_REW=m.reward}if(G&&!G.over){toast('Соперник вышел');finish(1,'Соперник вышел из боя')}return}
+}
+$('mbox').addEventListener('click',e=>{const b=e.target.closest('[data-a="copycode"]');if(b&&lobbyCode){try{navigator.clipboard.writeText(lobbyCode);toast('Код скопирован')}catch(er){}}});
+
+function startPvp(m){
+ MODE=m.role;ac();uid=0;resolveAct=null;busy=false;PVP_REW=null;syncQ=[];
+ hideScreens();$('menu').classList.add('hide');$('game').classList.remove('hide');$('tTimer').style.color='';
+ clearInterval(timerInt);timerInt=setInterval(tickTimer,500);
+ toast('Бой с '+m.foe.nick);
+ if(MODE==='host'){G=newGamePvp(m.me,m.foe);setPrio(null);renderAll();emit('state',{},1);loop()}
+ else{G=null;$('r0f').innerHTML=$('r0b').innerHTML=$('r1f').innerHTML=$('r1b').innerHTML='';$('tray').innerHTML='';setHint('Соперник готовит бой…')}
+}
+
+/* ---- хост ждёт ход гостя ---- */
+function waitAct(ms){return new Promise(r=>{pendingAct=r;setTimeout(()=>{if(pendingAct===r){pendingAct=null;r(null)}},Math.max(0,ms))})}
+async function remoteTurn(pi){
+ const deadline=Date.now()+TURN_MS;
+ for(let tries=0;tries<4&&!G.over;tries++){
+  const a=await waitAct(deadline-Date.now());
+  if(!a){toast('Соперник не успел сходить');emit('toast',{text:'Время хода вышло'});return}
+  if(await execAction(pi,a))return;
+  emit('turn',{pi,i:0,n:1,retry:1},1);
+ }
+}
+
+/* ---- гость показывает бой ---- */
+const fieldCards=g=>g?g.p.flatMap(P=>[...P.front,...P.back,...P.adv].filter(Boolean)):[];
+function applyState(s){
+ const old=new Map(fieldCards(G).map(c=>[c.uid,c.hp])),oh=G?G.p.map(P=>P.heroHp):null;
+ const g=JSON.parse(JSON.stringify(s));g.p.reverse();g.turn=g.turn<0?-1:1-g.turn;g.end=Date.now()+g.rem;g.sel=null;
+ G=g;renderAll();setPrio(G.prio);$('tRound').textContent=G.round;
+ fieldCards(G).forEach(c=>{const o=old.get(c.uid);if(o===undefined||o===c.hp)return;const d=c.hp-o,el=cardEl(c.uid);floatText(el,(d>0?'+':'')+d,d>0?'heal':'');if(d<0){shake(el);sfx('hit')}});
+ if(oh)G.p.forEach((P,i)=>{const d=P.heroHp-oh[i];if(d){floatText($('h'+i).querySelector('.av'),(d>0?'+':'')+d,d>0?'heal':'');if(d<0){shake($('h'+i));sfx('hero')}}});
+}
+const FLIP={'Вражеский герой повержен':'Твой герой пал','Твой герой пал':'Вражеский герой повержен','Твоя колода опустела первой':'Колода врага опустела первой','Колода врага опустела первой':'Твоя колода опустела первой'};
+async function runQ(){
+ if(syncBusy)return;syncBusy=true;
+ while(syncQ.length&&MODE==='guest'){
+  const m=syncQ.shift(),d=m.d||{};
+  try{
+   if(m.s)applyState(m.s);
+   switch(m.ev){
+    case'place':sfx('place');await placeAnim(cardEl(d.uid));break;
+    case'adv':{sfx('swing');const el=cardEl(d.uid);if(el&&FXON())el.animate([{translate:`0 ${d.pi===0?-90:90}px`,opacity:.3},{translate:'0 0',opacity:1}],{duration:380/CFG.speed});if(d.pi===0)toast(`${(locate(d.uid)||{c:{}}).c.name} наступает`);break}
+    case'atk':{const L=locate(d.s);const to=d.to.uid!=null?cardEl(d.to.uid):$('h'+(1-d.to.side)).querySelector('.av');if(L)await attackAnim(L.c,cardEl(d.s),to);break}
+    case'prio':G.turn=-1;renderHero(0);renderHero(1);setHint('Раунд завершён…');await revealPrio(d.k);break;
+    case'death':{const L=locate(d.uid);if(L)await killAnim(L.c,d.burned);sfx(d.burned?'burn':'death');break}
+    case'expire':{const el=cardEl(d.uid);floatText(el,'в отбой','info');if(el&&FXON())await el.animate([{opacity:1},{opacity:0}],{duration:380/CFG.speed}).finished.catch(()=>{});break}
+    case'spell':{const b=bonusStar(BONUS_BY_ID[d.id],d.star),gpi=1-d.pi;b._pi=gpi;if(gpi===1)toast('Враг: '+b.name);sfx('spell');
+     await spellAnim(b,d.tuid!=null?cardEl(d.tuid):null,b.fx==='hstrike'?$('h'+(1-gpi)).querySelector('.av'):['hheal','herosh','haste'].includes(b.fx)?$('h'+gpi).querySelector('.av'):null);
+     if(b.fx==='omen')toast(`Приоритет раунда: ${STA[b.stat]}`);break}
+    case'toast':toast(d.text);break;
+    case'turn':{const mine=1-d.pi===0;if(mine){resolveAct=()=>{};busy=false;clearSel();renderTray();sfx('turn');if(d.n>1)toast(`Действие ${d.i+1} из 2`);if(d.retry)toast('Этот ход нельзя — выбери другой')}else{resolveAct=null;clearSel();setHint('Ход соперника…')}break}
+    case'end':if(G&&!G.over)finish(-d.r,FLIP[d.why]||d.why);break;
+   }
+  }catch(e){console.error(e)}
+ }
+ syncBusy=false;
+}
+function pvpReward(){
+ return new Promise((res,rej)=>{
+  if(PVP_REW){const r=PVP_REW;PVP_REW=null;return r.err?rej(new Error(r.err)):res(r)}
+  rewardWait=m=>m.err?rej(new Error(m.err)):res(m);
+  setTimeout(()=>{if(rewardWait){rewardWait=null;rej(new Error('Награда не пришла — проверь связь'))}},15000);
+ });
+}
+$('bFriend').onclick=()=>{ac();sfx('click');openLobby()};
 
 renderMute();applyFx();boot();
 
