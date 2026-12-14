@@ -124,6 +124,12 @@ const PVP_REWARD = { win: [100, 2], lose: [40, 0], draw: [60, 0] };
 const rooms = new Map(); // код -> комната
 const CODE_ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const newCode = () => { let c; do { c = Array.from({ length: 5 }, () => CODE_ABC[crypto.randomInt(CODE_ABC.length)]).join(''); } while (rooms.has(c)); return c; };
+function cleanRules(r) {
+  r = r && typeof r === 'object' ? r : {};
+  const pick = (v, a, d) => (a.includes(+v) ? +v : d);
+  return { deck: pick(r.deck, [16, 36, 52], 16), time: pick(r.time, [5, 10, 15, 30], 10), bonus: r.bonus === undefined || r.bonus ? 1 : 0,
+    hp: pick(r.hp, [1, 1.5, 2], 1), turn: pick(r.turn, [30, 60, 90], 60), life: r.life ? 1 : 0 };
+}
 function loadout(u) {
   const s = u.save, h = S.findIt(s, s.hero), T = S.heroTotalOf(s);
   return { nick: u.nick, hero: { id: h.id, star: h.star }, hp: T.hp, def: T.def,
@@ -164,8 +170,9 @@ wss.on('connection', ws => {
       case 'create': {
         if (room) leaveRoom(ws);
         if (!S.deckValidOf(ws.user.save)) return send(ws, { t: 'err', msg: 'Колода не собрана' });
-        const r = { code: newCode(), host: ws, hostUser: ws.user, guest: null, guestUser: null, started: 0, done: false };
-        rooms.set(r.code, r); ws.room = r; return send(ws, { t: 'created', code: r.code });
+        const rules = cleanRules(m.rules);
+        const r = { code: newCode(), host: ws, hostUser: ws.user, guest: null, guestUser: null, started: 0, done: false, rules };
+        rooms.set(r.code, r); ws.room = r; return send(ws, { t: 'created', code: r.code, rules });
       }
       case 'join': {
         const r = rooms.get(String(m.code || '').toUpperCase());
@@ -175,8 +182,8 @@ wss.on('connection', ws => {
         if (room) leaveRoom(ws);
         r.guest = ws; r.guestUser = ws.user; r.started = Date.now(); ws.room = r;
         const a = loadout(r.hostUser), b = loadout(ws.user);
-        send(r.host, { t: 'start', role: 'host', me: a, foe: b });
-        send(ws, { t: 'start', role: 'guest', me: b, foe: a });
+        send(r.host, { t: 'start', role: 'host', me: a, foe: b, rules: r.rules });
+        send(ws, { t: 'start', role: 'guest', me: b, foe: a, rules: r.rules });
         return;
       }
       case 'sync': if (room && ws === room.host && !room.done) send(room.guest, m); return;

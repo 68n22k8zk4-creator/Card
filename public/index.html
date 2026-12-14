@@ -276,6 +276,7 @@ body.fx-high .card{box-shadow:0 10px 14px -4px #000c,0 2px 0 #0008}
       <div class="mid"><div class="prio" id="prio">Выставляйте карты</div></div>
       <div class="side"><div class="row f me" id="r0f"></div><div class="row b me" id="r0b"></div></div>
     </div></div>
+    <div class="decks"><div class="dk" id="dk1"></div><div class="dk" id="dk0"></div></div>
     <div class="strip me"><div class="hero" id="h0"></div><div class="piles" id="pl0"></div></div>
   </div>
   <div class="tray-wrap">
@@ -306,6 +307,7 @@ body.fx-high .card{box-shadow:0 10px 14px -4px #000c,0 2px 0 #0008}
 @keyframes toast{0%{opacity:0;transform:translate(-50%,-30%)}15%,75%{opacity:1;transform:translate(-50%,-50%)}100%{opacity:0;transform:translate(-50%,-70%)}}
 </style>
 <div id="fx"></div>
+<div id="peek" class="hide"></div>
 <div id="modal" class="modal hide"><div class="box" id="mbox"></div></div>
 
 <style>
@@ -427,6 +429,54 @@ body{background:radial-gradient(90% 60% at 50% 40%,#25222c 0%,#121116 70%,#09080
 .wallet span{background:#0a090ccc;border-color:#4a4452}
 .toast{background:linear-gradient(var(--parch),var(--parch2));color:var(--ink2);border:2px solid #5a3a1a;box-shadow:0 0 0 2px #0a090c,0 8px 24px #000}
 .fx-dmg{font-family:'Philosopher',serif}
+</style>
+<style>
+/* ===== раскладка стола: сетка, суммы рядов, 3D-колоды ===== */
+.table{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto minmax(0,1fr) auto;grid-template-areas:"foe foe" "arena decks" "me me";gap:4px 6px}
+.strip.foe{grid-area:foe}.strip.me{grid-area:me}.arena{grid-area:arena;display:flex;flex-direction:column;justify-content:center;min-width:0}.decks{grid-area:decks}
+.row{display:grid!important;grid-template-columns:30px repeat(4,minmax(0,1fr));padding:3px 4px 3px 3px!important;align-items:center}
+.row::before{display:none!important}
+.rsum{width:28px;height:34px;justify-self:start;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;border-radius:6px;background:linear-gradient(#2a2632,#121016);border:1px solid #8a755088;box-shadow:inset 0 0 0 1px #000,0 2px 4px #000;color:#efe2c0}
+.rsum svg{width:12px;height:12px;color:#c9a24a}.rsum b{font:800 14px/1 'Alegreya Sans';color:#fff}.rsum i{font-style:normal;color:#8a7550;font-weight:800}
+.rsum.lead{border-color:#f2c25a;box-shadow:0 0 10px #f2c25a88,inset 0 0 0 1px #000}.rsum.lead b{color:#ffe08a}
+.hero .av{position:relative;overflow:visible!important}.hero .avi{position:absolute;inset:0;border-radius:50%;overflow:hidden}
+.hero .tot{position:absolute;right:-6px;bottom:-5px;min-width:20px;height:20px;padding:0 4px;border-radius:10px;background:linear-gradient(#2a2632,#121016);border:1px solid #c9a24a;color:#fff;font:800 12px/18px 'Alegreya Sans';text-align:center;z-index:2}
+.hero .tot.lead{border-color:#f2c25a;color:#ffe08a;box-shadow:0 0 8px #f2c25a}
+.hero .nick{font-size:11px;color:#cdb88a;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hero .nm{line-height:1.1}
+.decks{display:flex;flex-direction:column;justify-content:space-between;align-items:center;padding:4px 0;width:calc(var(--cw)*.78)}
+.dk{display:flex;flex-direction:column;align-items:center;gap:16px}
+.p3{position:relative;width:calc(var(--cw)*.62);aspect-ratio:216/258;perspective:260px}
+.p3s{position:absolute;inset:0;transform-style:preserve-3d;transform:rotateX(48deg) rotateZ(-10deg);transform-origin:50% 70%}
+.p3s i{position:absolute;inset:0;border-radius:4px;background:url(cards/back.webp) center/cover,#2a0a10;transform:translateZ(calc(var(--i)*1.6px));box-shadow:0 0 0 1px #0a090c}
+.p3s i:first-child{box-shadow:0 0 0 1px #0a090c,4px 8px 10px #000}
+.p3.disc .p3s{transform:rotateX(48deg) rotateZ(8deg)}.p3.disc .p3s i{filter:grayscale(.85) brightness(.5)}
+.p3 b{position:absolute;left:50%;top:38%;transform:translate(-50%,-50%);z-index:3;min-width:22px;padding:0 5px;height:20px;border-radius:10px;background:#0a090cdd;border:1px solid #c9a24a;color:#fff2cf;font:800 12px/18px 'Alegreya Sans';text-align:center}
+.p3 span{position:absolute;left:50%;bottom:-14px;transform:translateX(-50%);font-size:9px;color:#cdb88a;white-space:nowrap}
+.strip .piles{margin-left:auto}
+/* просмотр карты при зажатии */
+#peek{position:fixed;inset:0;z-index:60;background:#000c;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:20px;pointer-events:none;backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)}
+#peek .pc{position:relative;width:min(78vw,54vh,330px);aspect-ratio:216/258}
+#peek .pc .card{box-shadow:0 0 0 2px var(--rc),0 20px 50px #000}
+#peek .pi{max-width:420px;text-align:center;color:#efe2c0;font-size:15px;line-height:1.35}
+#peek .pi b{color:#f3d69c}
+.card,.card *{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+/* ===== горизонтальный телефон и ПК ===== */
+@media (orientation:landscape) and (min-aspect-ratio:5/4){
+ #game{max-width:none;display:grid;grid-template-columns:minmax(0,1fr) var(--handw,260px);grid-template-rows:auto minmax(0,1fr);grid-template-areas:"top hand" "table hand";gap:6px 8px;padding:calc(4px + env(safe-area-inset-top)) calc(6px + env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom)) calc(6px + env(safe-area-inset-left))}
+ #game .topbar{grid-area:top}.table{grid-area:table}
+ .tray-wrap{grid-area:hand;display:flex;flex-direction:column;min-height:0;background:linear-gradient(#1f1c25,#131117);border:2px solid #4a4452;border-radius:12px;box-shadow:inset 0 0 0 1px #8a755066;padding:6px}
+ .hint{flex-wrap:wrap}.hint .txt{flex:1 1 100%}
+ .tray{flex:1;flex-wrap:wrap;align-content:flex-start;justify-content:center;gap:8px;height:auto!important;padding:6px 0!important;overflow-y:auto!important}
+ .tray .tc{margin-left:0!important;transform:none!important;transition:transform .15s}
+ .tray .tc.selc{transform:translateY(-6px) scale(1.05)!important}
+ .table{grid-template-columns:var(--sidew,150px) minmax(0,1fr) auto;grid-template-rows:1fr 1fr;grid-template-areas:"foe arena decks" "me arena decks"}
+ .strip{flex-direction:column;align-items:stretch;height:auto;padding:6px 4px}
+ .strip.foe{align-self:start}.strip.me{align-self:end}
+ .strip .hero{flex-direction:column;align-items:center;text-align:center;gap:4px}
+ .strip .hero .info{width:100%}.hero .av{width:54px;height:54px}
+ .strip .piles{margin:4px auto 0}
+}
 </style>
 <script src="shared.js"></script>
 <script src="client.js"></script>
