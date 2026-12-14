@@ -208,8 +208,18 @@ function cardHTML(c,extra='',isT=false){
 function renderHero(i){
  const P=G.p[i],el=$('h'+i);
  el.className='hero'+(G.turn===i&&!G.over?' turn':'');
- el.innerHTML=`<div class="av">${heroArtImg(P.hero.id)}</div><div class="info"><div class="nm">${P.name}<span>${P.hasteNext?'<span class="haste">Спешка ×2</span>':''}${P.shield===G.round?' <span class="haste">Купол</span>':''}</span></div><div class="hpbar"><i style="width:${Math.max(0,P.heroHp/P.heroMax*100)}%"></i><em>${Math.max(0,P.heroHp)} / ${P.heroMax}</em></div></div><div class="deckc"><div class="sub"><div class="hand">${P.hand.length}</div>рука</div><div class="sub"><div class="stack">${P.pile.length}</div>колода</div></div>`;
+ el.innerHTML=`<div class="av">${heroArtImg(P.hero.id)}</div><div class="info"><div class="nm">${P.name}<span>${P.hasteNext?'<span class="haste">×2</span>':''}${P.shield===G.round?' <span class="haste">Купол</span>':''}</span></div><div class="hpbar"><i style="width:${Math.max(0,P.heroHp/P.heroMax*100)}%"></i><em>${Math.max(0,P.heroHp)} / ${P.heroMax}</em></div></div>`;
+ const pl=$('pl'+i);if(pl)pl.innerHTML=`${i===1?`<div class="ohand">${'<i></i>'.repeat(Math.min(P.hand.length,6))}<b>${P.hand.length}</b></div>`:''}<div class="pile disc"><div class="back"></div><b>${P.out}</b><span>отбой</span></div><div class="pile deck" id="deck${i}"><div class="back" style="box-shadow:${pileShadow(P.pile.length)}"></div><b>${P.pile.length}</b><span>колода</span></div>`;
 }
+function pileShadow(n){const k=Math.min(6,Math.ceil(n/3));let s=[];for(let j=1;j<=k;j++)s.push(`${j}px ${j}px 0 ${j%2?'#1a0a06':'#6a4a22'}`);s.push(`${k+1}px ${k+2}px 8px #000`);return s.join(',')}
+function fit(){
+ const vv=window.visualViewport,H=vv?vv.height:innerHeight,W=Math.min(innerWidth,640);
+ const avail=H-36-2*46-34-30-70;
+ let cw=(avail-30)/(4*1.333+1.12*1.4);cw=Math.max(44,Math.min(cw,(W-70)/4.2,112));
+ const hw=Math.min(cw*1.12,(W-16)/4.9);
+ const r=document.documentElement.style;r.setProperty('--cw',cw.toFixed(1)+'px');r.setProperty('--hw',hw.toFixed(1)+'px');
+}
+addEventListener('resize',fit);if(window.visualViewport)visualViewport.addEventListener('resize',fit);fit();
 function renderRows(){
  for(let pi=0;pi<2;pi++){
   const P=G.p[pi],E=G.p[1-pi];
@@ -227,7 +237,13 @@ function canUse(P,c){
 function renderTray(){
  const P=G.p[0],el=$('tray');
  if(!P.hand.length){el.innerHTML='<div class="empty">Рука пуста</div>';return}
- el.innerHTML=P.hand.map(c=>`<div class="tc ${canUse(P,c)?'':'dis'}">${cardHTML(c,G.sel&&G.sel.c&&G.sel.c.uid===c.uid?'sel':'')}</div>`).join('');
+ const n=P.hand.length;
+ el.innerHTML=P.hand.map((c,i)=>{const d=i-(n-1)/2,sel=G.sel&&G.sel.c&&G.sel.c.uid===c.uid;return `<div class="tc ${canUse(P,c)?'':'dis'} ${sel?'selc':''}" style="--r:${(d*4).toFixed(1)}deg;--y:${(Math.abs(d)*2.5).toFixed(1)}px;z-index:${i+1}">${cardHTML(c,sel?'sel':'')}</div>`}).join('');
+}
+function drawAnim(k){
+ if(!FXON()||!k)return;const pile=$('deck0');if(!pile)return;const p=pile.getBoundingClientRect();
+ const tcs=[...document.querySelectorAll('#tray .tc')].slice(-k);
+ tcs.forEach((t,j)=>{const r=t.getBoundingClientRect();t.animate([{translate:`${p.left-r.left}px ${p.top-r.top}px`,scale:'.5',opacity:.2},{translate:'0 0',scale:'1',opacity:1}],{duration:420/CFG.speed,delay:j*90,easing:'cubic-bezier(.2,.8,.3,1)',fill:'backwards'})});
 }
 function renderAll(){renderHero(0);renderHero(1);renderRows();renderTray();$('tRound').textContent=G.round;markTargets()}
 const cellEl=(pi,z,l)=>document.querySelector(`.slot[data-p="${pi}"][data-z="${z}"][data-l="${l}"]`);
@@ -379,7 +395,7 @@ async function castSpell(pi,c,tu){
 function resetCard(c){c.buff=0;c.bon={s:0,l:0,u:0};c.armorB=0;c.hp=c.maxHp;c.life=0;c.frozen=-1}
 const canAdvance=(P,l)=>P.front[l]&&!P.adv[l];
 function canAct(pi){const P=G.p[pi];return P.hand.some(c=>canUse(P,c))||P.front.some((c,l)=>canAdvance(P,l))}
-function draw(pi){const P=G.p[pi];let n=0;while(P.hand.length<HAND&&P.pile.length){P.hand.push(P.pile.pop());n++}if(n){if(pi===0)sfx('click');renderHero(pi);if(pi===0)renderTray()}}
+function draw(pi){const P=G.p[pi];let n=0;while(P.hand.length<HAND&&P.pile.length){P.hand.push(P.pile.pop());n++}if(n){if(pi===0)sfx('click');renderHero(pi);if(pi===0){renderTray();drawAnim(n)}}}
 
 /* ---- игрок ---- */
 let resolveAct=null,busy=false;
@@ -956,7 +972,7 @@ const fieldCards=g=>g?g.p.flatMap(P=>[...P.front,...P.back,...P.adv].filter(Bool
 function applyState(s){
  const old=new Map(fieldCards(G).map(c=>[c.uid,c.hp])),oh=G?G.p.map(P=>P.heroHp):null;
  const g=JSON.parse(JSON.stringify(s));g.p.reverse();g.turn=g.turn<0?-1:1-g.turn;g.end=Date.now()+g.rem;g.sel=null;
- G=g;renderAll();setPrio(G.prio);$('tRound').textContent=G.round;
+ const oldHand=G?G.p[0].hand.length:6;G=g;renderAll();setPrio(G.prio);$('tRound').textContent=G.round;if(G.p[0].hand.length>oldHand)drawAnim(G.p[0].hand.length-oldHand);
  fieldCards(G).forEach(c=>{const o=old.get(c.uid);if(o===undefined||o===c.hp)return;const d=c.hp-o,el=cardEl(c.uid);floatText(el,(d>0?'+':'')+d,d>0?'heal':'');if(d<0){shake(el);sfx('hit')}});
  if(oh)G.p.forEach((P,i)=>{const d=P.heroHp-oh[i];if(d){floatText($('h'+i).querySelector('.av'),(d>0?'+':'')+d,d>0?'heal':'');if(d<0){shake($('h'+i));sfx('hero')}}});
 }
