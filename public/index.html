@@ -361,6 +361,73 @@ body{background:radial-gradient(90% 60% at 50% 45%,#3a2414 0%,#1a0f08 70%,#0c070
 .tray .tc .card.spell .desc{font-size:calc(var(--hw)*.11);min-height:0}
 body.fx-high .board{transform:rotateX(10deg) scale(.98)}
 </style>
+<style>
+/* ===== Стиль карт: кованое железо, самоцветы, пергамент ===== */
+:root{--stone:#16151b;--iron:#2b2832;--iron2:#4a4452;--parch:#e9dcbb;--parch2:#c9b48a;--ink2:#3a2412;--gem-r:#d0283a;--gem-b:#3a8ae0;--gem-g:#3ac06a;--gem-p:#9a4ae0}
+body{background:radial-gradient(90% 60% at 50% 40%,#25222c 0%,#121116 70%,#09080b 100%)}
+/* --- карты --- */
+.card.face{background:#0d0c10;border:none;border-radius:6px;overflow:hidden;container-type:inline-size;box-shadow:0 0 0 1px #000,0 0 0 2px color-mix(in srgb,var(--rc) 70%,transparent),0 5px 12px #000c}
+.card.face::after,.card.face::before{display:none}
+.card .face{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;pointer-events:none;-webkit-user-select:none;user-select:none}
+.card .v{position:absolute;transform:translate(-50%,-50%);font:800 15cqw/1 'Alegreya Sans',sans-serif;color:#fff;text-shadow:0 0 2px #000,0 0 3px #000,0 1px 1px #000;z-index:2;pointer-events:none;font-style:normal}
+.v.vhp{left:24%;top:92.3%}.v.vs{left:45.5%;top:92.3%}.v.vl{left:67.2%;top:92.3%}.v.vu{left:90%;top:92.3%}
+.v.on{color:#ffe08a;text-shadow:0 0 6px #f2c25a,0 0 3px #000,0 1px 1px #000;scale:1.25}
+.v.up{color:#9dffb4}.v.down{color:#ff8a8a}
+.v.vhero{left:50%;top:90.5%;font-size:17cqw}
+.card .cat{position:absolute;left:8%;top:19%;width:15cqw;height:15cqw;border-radius:50%;background:#000c;border:1px solid #c9a24a99;display:grid;place-items:center;z-index:2}
+.card .cat svg{width:65%;height:65%}
+.card .arm{position:absolute;left:8%;top:35%;display:flex;align-items:center;gap:1px;padding:0 2cqw;height:12cqw;border-radius:4px;background:#1c2430e6;border:1px solid #9aa8c0aa;color:#dfe8f5;font:800 9cqw/1 'Alegreya Sans';z-index:2;font-style:normal}
+.card .arm svg{width:7cqw;height:7cqw}
+.card .cstar{position:absolute;right:7%;top:19%;font-style:normal;color:#f2c25a;font-size:10cqw;letter-spacing:-1px;text-shadow:0 0 3px #000,0 0 2px #000;z-index:2}
+.card .life{position:absolute;left:50%;transform:translateX(-50%);top:72%;display:flex;gap:3cqw;z-index:2}.card .life i{width:5.5cqw;height:5.5cqw;border-radius:50%;background:#f3d69c;box-shadow:0 0 4px #d6aa5a,0 0 0 1px #000}
+.card .frz{position:absolute;inset:0;background:linear-gradient(#8adfff44,#3a8aff22);box-shadow:inset 0 0 14px #8adfff;z-index:2}
+.card .ptxt{position:absolute;left:12%;right:12%;top:72.5%;bottom:6.5%;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;color:var(--ink2);font:700 7.4cqw/1.1 'Alegreya Sans',sans-serif;z-index:2;overflow:hidden}
+.card .ptxt b{font-family:'Philosopher',serif;font-size:8.4cqw;color:#5a1a10;margin-bottom:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.card .hname{position:absolute;left:50%;top:75%;transform:translateX(-50%);white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis;padding:1px 6cqw;border-radius:3px;background:linear-gradient(var(--parch),var(--parch2));color:var(--ink2);font:700 8.5cqw/1.2 'Philosopher',serif;font-style:normal;box-shadow:0 1px 3px #000;z-index:2}
+.card .hstar{position:absolute;left:17.5%;top:88.5%;transform:translate(-50%,-50%);font:800 9cqw/1 'Alegreya Sans';color:#f2c25a;font-style:normal;text-shadow:0 0 3px #000;z-index:2}
+.card.sel{outline:3px solid #f2c25a;outline-offset:1px}
+.card.target{animation:tgt2 .8s infinite alternate}@keyframes tgt2{to{box-shadow:0 0 0 3px #5aa6e6,0 0 18px #5aa6e6}}
+/* пропорции карт как у картинок */
+.slot,.tray .tc,.grid .gc,.bigcard,.fc,.hm-card,.slotA .gc,.rv,.pile,.reveal .rv{aspect-ratio:216/258!important}
+.bigcard{width:min(66vw,250px)}
+/* --- стол: камень и кованое железо --- */
+.table{background:radial-gradient(120% 90% at 50% 50%,transparent 40%,#000b 100%),repeating-radial-gradient(circle at 30% 20%,#ffffff05 0 2px,transparent 2px 5px),linear-gradient(160deg,#24212a,#17151b 60%,#121016);
+ border:2px solid #4a4452;border-radius:14px;box-shadow:inset 0 0 0 2px #0a090c,inset 0 0 0 3px #8a7550aa,inset 0 0 0 5px #0a090c,inset 0 0 40px #000c,0 10px 30px #000}
+.corner{width:20px;height:20px;background:none!important;transform:none!important}
+.corner::before{content:'';position:absolute;inset:4px;rotate:45deg;border:2px solid #c9a24a;background:radial-gradient(circle at 35% 35%,#fff8,transparent 40%),var(--g,#d0283a);box-shadow:0 0 8px var(--g,#d0283a)}
+.corner.tl{--g:var(--gem-r);left:2px;top:2px}.corner.tr{--g:var(--gem-b);right:2px;top:2px}.corner.bl{--g:var(--gem-g);left:2px;bottom:2px}.corner.br{--g:var(--gem-p);right:2px;bottom:2px}
+.board{background:linear-gradient(#141218,#0e0d11);border:1px solid #4a4452;box-shadow:inset 0 0 0 1px #000,inset 0 0 0 2px #8a755055,inset 0 0 22px #000,0 3px 10px #000a}
+.row{background:linear-gradient(90deg,#0006,#ffffff06 50%,#0006);border-top:1px solid #ffffff0d;border-bottom:1px solid #000}
+.row.foe{box-shadow:inset 3px 0 0 var(--gem-r)}.row.me{box-shadow:inset 3px 0 0 var(--gem-b)}
+.slot{border:1px solid #8a755033;background:#0000004d;border-radius:5px}
+.slot.back{background:#3a8ae00d;border-color:#3a8ae033}
+.prio{background:linear-gradient(var(--parch),var(--parch2));color:var(--ink2);border:1.5px solid #5a3a1a;box-shadow:0 0 0 2px #0a090c,0 3px 10px #000;border-radius:6px}
+.prio svg{color:#5a1a10}
+.strip .hero .nm{font-family:'Philosopher',serif}
+.hero .av{border:2px solid #c9a24a;box-shadow:0 0 0 2px #0a090c,0 0 0 3px #8a7550,0 3px 8px #000}
+.hero .av img{width:100%;height:100%;object-fit:cover;display:block;object-position:50% 28%!important;transform:scale(1.7)!important;transform-origin:50% 30%;filter:none!important}
+.hero .hpbar{border-color:#5a3a1a;background:#0a090c}
+.pile{width:calc(var(--cw)*.55)}
+.pile .back,.ohand i,.rv .back{background:url(cards/back.webp) center/cover,#2a0a10!important;border:none!important;border-radius:4px}
+.pile .back{box-shadow:1px 1px 0 #0a090c,2px 2px 0 #4a4452,3px 3px 0 #0a090c,4px 4px 0 #4a4452,5px 6px 8px #000}
+.ohand i{width:13px;height:16px}
+.pile b{color:#fff2cf}
+/* --- кнопки, меню, окна --- */
+.btn{background:linear-gradient(#3a3542,#1d1b23);border:1px solid #8a7550;color:#efe2c0;box-shadow:inset 0 1px 0 #ffffff1f,0 0 0 2px #0a090c,0 4px 12px #000a;border-radius:8px}
+.btn.big,#bPlay,#bFriend{background:linear-gradient(var(--parch),var(--parch2));color:var(--ink2);border:1px solid #5a3a1a;font-family:'Philosopher',serif;font-weight:700;text-shadow:none;box-shadow:inset 0 1px 0 #fff8,0 0 0 2px #0a090c,0 0 0 3px #8a7550,0 6px 14px #000}
+.btn.ghost{background:linear-gradient(#26232c,#141218)}
+#menu{background:radial-gradient(70% 45% at 50% 30%,#3a2a4a55,transparent 70%),linear-gradient(#121116dd,#09080bf5)}
+#menu h1,.screen header h2,.modal h2{color:#f0dca8;text-shadow:0 2px 0 #000,0 0 18px #c9a24a55}
+.modal .box{background:linear-gradient(#1f1c25,#131117);border:2px solid #4a4452;box-shadow:inset 0 0 0 1px #8a7550aa,inset 0 0 0 3px #0a090c,0 20px 60px #000;border-radius:12px}
+.screen{background:radial-gradient(120% 70% at 50% 0%,#2a2433 0%,transparent 60%),#121116}
+.tabs button{background:#1d1b23;border-color:#4a4452}.tabs button.on{background:linear-gradient(var(--parch),var(--parch2));color:var(--ink2);border-color:#5a3a1a}
+.menuHero,.case,.fg,.hint .txt{border-color:#4a4452}
+.case{background:linear-gradient(#1f1c25,#131117);box-shadow:inset 0 0 0 1px #8a755055}
+.topbar .pill,.iconbtn{background:#0a090ccc;border-color:#4a4452}
+.wallet span{background:#0a090ccc;border-color:#4a4452}
+.toast{background:linear-gradient(var(--parch),var(--parch2));color:var(--ink2);border:2px solid #5a3a1a;box-shadow:0 0 0 2px #0a090c,0 8px 24px #000}
+.fx-dmg{font-family:'Philosopher',serif}
+</style>
 <script src="shared.js"></script>
 <script src="client.js"></script>
 </body>

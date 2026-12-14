@@ -15,6 +15,7 @@ if (!fs.existsSync('/data') && !process.env.DATA_DIR) console.warn('[!] Нет �
 /* ---------- хранилище: один JSON-файл, атомарная запись ---------- */
 let db = { users: {}, tokens: {} };
 try { db = JSON.parse(fs.readFileSync(DB_FILE, 'utf8')); } catch (e) {}
+for (const u of Object.values(db.users)) S.migrateSave(u.save); // старые карты -> новый набор
 let saveTimer = null;
 function flush() {
   saveTimer = null;
