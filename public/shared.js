@@ -22,7 +22,7 @@ const UNIT_BY_ID=Object.fromEntries(UNITS.map(u=>[u.id,u])),BONUS_BY_ID=Object.f
 
 
 /* ================= ПРАВИЛА ПРОГРЕССА (общие для сервера и браузера) ================= */
-const MAXSTAR=5,DECK_N=16,DECK_MAXB=6,DECK_MINU=10,DAILY_MS=20*3600e3;
+const MAXSTAR=5,DECK_N=16,DECK_MAXB=6,DECK_MINU=10,DAILY_MS=20*3600e3,POOL_MIN=10,POOL_MINU=8,NPRESET=5;
 const SLOTS=[['helm','Шлем'],['chest','Нагрудник'],['gloves','Перчатки'],['boots','Сапоги']];
 const RLIST=['common','rare','epic','leg'];
 const ANAMES={helm:['Кожаный капюшон','Стальной шлем','Шлем рыцаря смерти','Корона пепла'],chest:['Стёганка','Кольчуга стража','Латы Бездны','Доспех дракона'],gloves:['Кожаные перчатки','Боевые рукавицы','Длани тьмы','Перчатки титана'],boots:['Сапоги странника','Поножи латника','Сапоги тени','Поступь феникса']};
@@ -39,13 +39,14 @@ const rint=n=>Math.floor(Math.random()*n);
 function tmpl(it){return it.type==='unit'?UNIT_BY_ID[it.id]:it.type==='bonus'?BONUS_BY_ID[it.id]:it.type==='hero'?HERO_BY_ID[it.id]:ARMOR_BY_ID[it.id]}
 function itemPower(it){const t=tmpl(it);if(it.type==='unit'){const s=unitStats(t,it.star);return s.s+s.l+s.u+s.hp*.6+s.armor*2}if(it.type==='bonus')return RLIST.indexOf(t.rar)*5+it.star*2+5;return 0}
 const findIt=(s,iid)=>s.inv.find(x=>x.iid===iid);
-function addItemTo(s,type,id){const it={iid:s.nid++,type,id,star:1};s.inv.push(it);return it}
+function addItemTo(s,type,id){const it={iid:s.nid++,type,id,star:1};s.inv.push(it);if(s.seen)s.seen[id]=1;return it}
 function autoDeck(s){
  const by=type=>s.inv.filter(x=>x.type===type).sort((a,b)=>itemPower(b)-itemPower(a));
  const b=by('bonus').slice(0,5),u=by('unit').slice(0,DECK_N-b.length);
- s.deck=[...u,...b].map(x=>x.iid);
+ s.deck=[...u,...b].map(x=>x.iid);if(s.presets&&s.presets[s.pi])s.presets[s.pi].d=s.deck.slice();
 }
-function deckValidOf(s){const items=s.deck.map(i=>findIt(s,i)).filter(Boolean);const u=items.filter(x=>x.type==='unit').length,b=items.length-u;return items.length===DECK_N&&u>=DECK_MINU&&b<=DECK_MAXB}
+function poolValid(s,d){const items=(d||[]).map(i=>findIt(s,i)).filter(Boolean);const u=items.filter(x=>x.type==='unit').length;return items.length>=POOL_MIN&&u>=POOL_MINU}
+function deckValidOf(s){return poolValid(s,s.deck)}
 function heroTotalOf(s){const h=findIt(s,s.hero);let hp=heroHp(HERO_BY_ID[h.id],h.star),def=0;SLOTS.forEach(([sl])=>{const a=s.armor[sl]&&findIt(s,s.armor[sl]);if(a){const st=armorStats(ARMOR_BY_ID[a.id],a.star);hp+=st.hp;def+=st.def}});return{hp,def}}
 function freshSave(){
  const s={v:1,gold:300,gems:20,inv:[],deck:[],hero:null,armor:{helm:null,chest:null,gloves:null,boots:null},daily:0,w:0,l:0,nid:1};
@@ -56,7 +57,8 @@ function freshSave(){
  ['h1','h4','h0'].forEach(h=>addItemTo(s,'hero',h));
  s.armor.helm=addItemTo(s,'armor','helm0').iid;s.armor.chest=addItemTo(s,'armor','chest0').iid;
  s.hero=s.inv.find(x=>x.type==='hero').iid;
- autoDeck(s);return s;
+ s.seen={};s.inv.forEach(x=>s.seen[x.id]=1);
+ autoDeck(s);ensureProg(s);return s;
 }
 const CASES=[
  {id:'wood',n:'Деревянный сундук',cost:[150,0],cnt:3,odds:[80,17,3,0],pool:'mix',d:'3 карты, чаще обычные',col:'#8a6a3a'},
@@ -78,39 +80,138 @@ function rollItem(pool,rar){
 const OLD_HERO={ash:'h6',shade:'h2',necro:'h0',archer:'h4',bers:'h3',guard:'h10',witch:'h9',hunter:'h7',paladin:'h1',archmage:'h5',dragon:'h8',reaper:'h11'};
 const OLD_RAR=id=>{const m=/(\d+)$/.exec(id);const i=m?+m[1]:0;return['common','common','common','common','common','rare','rare','rare','epic','leg'][i]||'common'};
 function migrateSave(s){
- if(!s||!s.inv)return false;let ch=false;
+ if(!s||!s.inv)return false;let ch=false;if(!s.presets||!s.st)ch=true;
  for(const it of s.inv){
   if(it.type==='hero'&&!HERO_BY_ID[it.id]){it.id=OLD_HERO[it.id]||'h1';ch=true}
   else if(it.type==='unit'&&!UNIT_BY_ID[it.id]){const p=UNITS.filter(u=>u.rar===OLD_RAR(it.id));it.id=p[hash(it.id)%p.length].id;ch=true}
   else if(it.type==='bonus'&&!BONUS_BY_ID[it.id]){const old=it.id;const p=BONUS.filter(b=>b.rar===(['heal4','rage4','crown','wshield','md2','mh2','shld'].includes(old)?'leg':['heal3','rage2','str2','agi2','int2','haste1','fire3','hit2','hh2','arm2','cur2','rec1','mh1','md1','frz1','om1','om2','om3'].includes(old)?'rare':['heal4','rage3','haste2','fire4','hit3','hh3','arm3','life2','cur3','rec2','frz2','vamp'].includes(old)?'epic':'common'));it.id=(p.length?p:BONUS)[hash(old)%(p.length||BONUS.length)].id;ch=true}
  }
- return ch;
+ ensureProg(s);return ch;
+}
+/* ===== Прогресс: статистика, задания, достижения ===== */
+const pl=(n,a,b,c)=>{const m=Math.abs(n)%100,k=m%10;return n+' '+(m>10&&m<20?c:k===1?a:k>=2&&k<=4?b:c)};
+const SKEYS=[
+ ['battles','Завсегдатай арены',n=>`Сыграй ${pl(n,'бой','боя','боёв')}`,1,'bat'],
+ ['wins','Победитель',n=>`Одержи ${pl(n,'победу','победы','побед')}`,1,'bat'],
+ ['botWins','Гроза ботов',n=>`Победи бота ${pl(n,'раз','раза','раз')}`,1,'bat'],
+ ['pvpBattles','Дуэлянт',n=>`Сыграй с друзьями ${pl(n,'бой','боя','боёв')}`,1,'pvp'],
+ ['pvpWins','Чемпион дуэлей',n=>`Победи друга ${pl(n,'раз','раза','раз')}`,1,'pvp'],
+ ['played','Полководец',n=>`Выставь ${pl(n,'бойца','бойцов','бойцов')}`,2,'fight'],
+ ['melee','Стена щитов',n=>`Выставь ${pl(n,'ближника','ближников','ближников')}`,2,'fight'],
+ ['ranged','Град стрел',n=>`Выставь ${pl(n,'дальника','дальников','дальников')}`,2,'fight'],
+ ['bonuses','Алхимик',n=>`Сыграй ${pl(n,'бонус-карту','бонус-карты','бонус-карт')}`,1,'fight'],
+ ['kills','Палач',n=>`Уничтожь ${pl(n,'карту','карты','карт')} врага`,2,'fight'],
+ ['burned','Пепел к пеплу',n=>`Сожги ${pl(n,'карту','карты','карт')} врага насовсем`,1,'fight'],
+ ['dmg','Кузнец боли',n=>`Нанеси картам ${pl(n,'единицу','единицы','единиц')} урона`,20,'fight'],
+ ['heroDmg','Цареубийца',n=>`Нанеси героям ${pl(n,'единицу','единицы','единиц')} урона`,10,'fight'],
+ ['heal','Целитель',n=>`Восстанови ${n} ХП`,5,'fight'],
+ ['ambush','Из засады',n=>`Нанеси ${n} урона из засады`,2,'fight'],
+ ['adv','Натиск',n=>`Наступи ближниками ${pl(n,'раз','раза','раз')}`,2,'fight'],
+ ['rounds','Долгая война',n=>`Отыграй ${pl(n,'раунд','раунда','раундов')}`,5,'bat'],
+ ['flawless','Без единой царапины',n=>`Победи ${pl(n,'раз','раза','раз')}, не потеряв ХП героя`,1,'bat'],
+ ['deckWins','Последняя карта',n=>`Победи ${pl(n,'раз','раза','раз')}, опустошив колоду первым`,1,'bat'],
+ ['koWins','Нокаут',n=>`Победи ${pl(n,'раз','раза','раз')}, обнулив ХП вражеского героя`,1,'bat'],
+ ['cases','Охотник за сокровищами',n=>`Открой ${pl(n,'сундук','сундука','сундуков')}`,1,'eco'],
+ ['merges','Мастер кузни',n=>`Соедини карты ${pl(n,'раз','раза','раз')}`,1,'eco'],
+ ['goldEarned','Казначей',n=>`Заработай ${n} золота`,100,'eco'],
+ ['quests','Исполнитель',n=>`Выполни ${pl(n,'задание','задания','заданий')}`,1,'eco'],
+ ['dailies','Постоянство',n=>`Забери ежедневную награду ${pl(n,'раз','раза','раз')}`,1,'eco'],
+ ['w16','Классика',n=>`Победи ${pl(n,'раз','раза','раз')} с колодой на 16`,1,'mode'],
+ ['w36','Большая игра',n=>`Победи ${pl(n,'раз','раза','раз')} с колодой на 36`,1,'mode'],
+ ['w52','Полная колода',n=>`Победи ${pl(n,'раз','раза','раз')} с колодой на 52`,1,'mode'],
+ ['wNoB','Чистая сила',n=>`Победи ${pl(n,'раз','раза','раз')} без бонус-карт`,1,'mode'],
+ ['wFast','Блиц',n=>`Победи ${pl(n,'раз','раза','раз')} в матче на 5 минут`,1,'mode']
+];
+const ARCHN={knight:'Рыцари',warrior:'Воины',orc:'Орки',rogue:'Разбойники',monk:'Монахи',archer:'Лучники',gun:'Стрелки',mage:'Маги',dmage:'Тёмные маги',priest:'Жрецы',support:'Поддержка'};
+const LADDER=[1,2,3,5,7,10,15,20,25,30,40,50,60,75,100,125,150,200,250,300,400,500,600,750,1000,1250,1500,2000,2500,3000,4000,5000,7500,10000];
+const STREAK=[2,3,4,5,6,7,8,9,10,12,14,16,18,20,25,30];
+const ROMAN=n=>{let r='',v=[[10,'X'],[9,'IX'],[5,'V'],[4,'IV'],[1,'I']];for(const[a,b]of v)while(n>=a){r+=b;n-=a}return r};
+function tierRew(i,N){const r={g:Math.round(40*Math.pow(1.13,i)/10)*10};if(i%3===2)r.c=1+Math.floor(i/3);if(i%5===4)r.card=i<10?'rare':i<25?'epic':'leg';if(i%10===9)r.case=i<20?'silver':'gold';if(i===N-1){r.c=(r.c||0)+25;r.case='gold'}return r}
+const ACH=[];
+SKEYS.forEach(([k,t,d,sc,cat])=>LADDER.forEach((n,i)=>ACH.push({id:k+'_'+i,k,n:n*sc,t:t+' '+ROMAN(i+1),d:d(n*sc),cat,rew:tierRew(i,LADDER.length)})));
+STREAK.forEach((n,i)=>ACH.push({id:'bestStreak_'+i,k:'bestStreak',n,t:'Неудержимый '+ROMAN(i+1),d:`Выиграй ${pl(n,'бой','боя','боёв')} подряд`,cat:'bat',rew:tierRew(i+8,40)}));
+Object.keys(ARCHN).forEach(a=>LADDER.slice(0,22).forEach((n,i)=>ACH.push({id:'a_'+a+'_'+i,k:'a_'+a,n:n*2,t:ARCHN[a]+': призыв '+ROMAN(i+1),d:`Выставь ${n*2} карт: ${ARCHN[a].toLowerCase()}`,cat:'arch',rew:tierRew(i,22)})));
+HEROES.forEach(h=>LADDER.slice(0,20).forEach((n,i)=>ACH.push({id:'hw_'+h.id+'_'+i,k:'hw_'+h.id,n,t:h.name+' '+ROMAN(i+1),d:`Победи ${pl(n,'раз','раза','раз')} героем «${h.name}»`,cat:'hero',rew:tierRew(i,20)})));
+const CREW={common:{g:30},rare:{g:60,c:1},epic:{g:120,c:4},leg:{g:250,c:12}};
+[...HEROES,...UNITS,...BONUS].forEach(x=>ACH.push({id:'c_'+x.id,k:'seen',tid:x.id,n:1,t:'Коллекция: '+x.name,d:`Получи карту «${x.name}»`,cat:'coll',rew:CREW[x.kind==='hero'?'epic':x.rar]||CREW.common}));
+const ACH_BY_ID=Object.fromEntries(ACH.map(a=>[a.id,a]));
+const ACH_CATS=[['bat','Бои'],['fight','Сражение'],['pvp','Дуэли'],['mode','Режимы'],['arch','Архетипы'],['hero','Герои'],['eco','Хозяйство'],['coll','Коллекция']];
+const achVal=(s,A)=>A.k==='seen'?(s.seen&&s.seen[A.tid]?1:0):((s.st&&s.st[A.k])||0);
+const achDone=(s,A)=>achVal(s,A)>=A.n;
+/* Задания на день */
+const QDEF=[
+ ['battles',[2,3,5],n=>`Сыграй ${pl(n,'бой','боя','боёв')}`],['wins',[1,2,3],n=>`Одержи ${pl(n,'победу','победы','побед')}`],
+ ['played',[8,15,25],n=>`Выставь ${pl(n,'бойца','бойцов','бойцов')}`],['melee',[5,10,15],n=>`Выставь ${pl(n,'ближника','ближников','ближников')}`],
+ ['ranged',[5,10,15],n=>`Выставь ${pl(n,'дальника','дальников','дальников')}`],['bonuses',[3,6,10],n=>`Сыграй ${pl(n,'бонус-карту','бонус-карты','бонус-карт')}`],
+ ['kills',[5,10,20],n=>`Уничтожь ${pl(n,'карту','карты','карт')} врага`],['burned',[1,2,4],n=>`Сожги ${pl(n,'карту','карты','карт')} врага`],
+ ['dmg',[60,150,300],n=>`Нанеси ${n} урона картам`],['heroDmg',[20,45,80],n=>`Нанеси ${n} урона героям`],['heal',[15,30,60],n=>`Восстанови ${n} ХП`],
+ ['ambush',[2,5,8],n=>`Нанеси ${n} урона из засады`],['adv',[3,6,10],n=>`Наступи ближниками ${pl(n,'раз','раза','раз')}`],['rounds',[10,20,35],n=>`Отыграй ${pl(n,'раунд','раунда','раундов')}`],
+ ['flawless',[1,1,2],n=>`Победи ${pl(n,'раз','раза','раз')}, не потеряв ХП героя`],['deckWins',[1,2,3],n=>`Победи, опустошив колоду: ${n}`],['koWins',[1,1,2],n=>`Победи нокаутом героя: ${n}`],
+ ['cases',[1,2,3],n=>`Открой ${pl(n,'сундук','сундука','сундуков')}`],['merges',[1,2,3],n=>`Соедини карты ${pl(n,'раз','раза','раз')}`],
+ ['a_knight',[3,6,10],n=>`Выставь рыцарей: ${n}`],['a_orc',[3,6,10],n=>`Выставь орков: ${n}`],['a_mage',[3,6,10],n=>`Выставь магов: ${n}`],['a_archer',[3,6,10],n=>`Выставь лучников: ${n}`],
+ ['a_rogue',[3,6,10],n=>`Выставь разбойников: ${n}`],['a_priest',[3,6,10],n=>`Выставь жрецов: ${n}`],['a_warrior',[3,6,10],n=>`Выставь воинов: ${n}`],['a_dmage',[3,6,10],n=>`Выставь тёмных магов: ${n}`]
+];
+const QREW=[[{g:150},{g:120,c:2},{case:'wood'}],[{g:250},{c:6},{card:'rare'},{case:'bonus'}],[{c:12},{case:'silver'},{card:'epic'},{g:400,c:5}]];
+const QUESTS=[];QDEF.forEach(([k,ns,d])=>ns.forEach((n,lv)=>QREW[lv].forEach((rew,j)=>QUESTS.push({id:k+'_'+lv+'_'+j,k,n,lv,d:d(n),rew}))));
+const QUEST_BY_ID=Object.fromEntries(QUESTS.map(q=>[q.id,q]));
+const dayOf=now=>new Date(now).toISOString().slice(0,10);
+const questProg=(s,q)=>Math.max(0,((s.st&&s.st[QUEST_BY_ID[q.id].k])||0)-q.b);
+function rollQuests(s){const used=new Set(),list=[];for(const lv of[0,1,2]){let q,t=0;do{const pool=QUESTS.filter(x=>x.lv===lv);q=pool[rint(pool.length)];t++}while(used.has(q.k)&&t<50);used.add(q.k);list.push({id:q.id,b:(s.st[q.k]||0),done:0})}return list}
+function ensureProg(s,now=Date.now()){
+ if(!s.st)s.st={};if(!s.ach)s.ach={};
+ if(!s.seen){s.seen={};(s.inv||[]).forEach(x=>s.seen[x.id]=1)}
+ if(!s.presets){s.presets=[{n:'Пресет 1',size:16,d:(s.deck||[]).slice()},{n:'Пресет 2',size:36,d:[]},{n:'Пресет 3',size:52,d:[]},{n:'Пресет 4',size:0,d:[]},{n:'Пресет 5',size:0,d:[]}];s.pi=0}
+ const ids=new Set(s.inv.map(x=>x.iid));s.presets.forEach(P=>{P.d=P.d.filter(i=>ids.has(i))});s.deck=s.deck.filter(i=>ids.has(i));
+ const d=dayOf(now);if(!s.q||s.q.day!==d||s.q.list.some(q=>!QUEST_BY_ID[q.id]))s.q={day:d,list:rollQuests(s)};
+}
+function rollCase(s,c){const got=[];for(let i=0;i<c.cnt;i++){let r=rollRar(c.odds);if(i===0&&c.guar&&RLIST.indexOf(r)<RLIST.indexOf(c.guar))r=c.guar;const[t,id2]=rollItem(c.pool,r);got.push(addItemTo(s,t,id2))}return got}
+function giveRew(s,rew){const o={gold:rew.g||0,gems:rew.c||0,items:[]};s.gold+=o.gold;s.gems+=o.gems;s.st.goldEarned=(s.st.goldEarned||0)+o.gold;
+ if(rew.card){const[t,id]=rollItem('mix',rew.card);o.items.push(addItemTo(s,t,id))}
+ if(rew.case){const c=CASES.find(x=>x.id===rew.case);o.case=c.n;rollCase(s,c).forEach(x=>o.items.push(x))}
+ return o}
+const STCAP={played:150,melee:150,ranged:150,bonuses:100,kills:150,burned:80,dmg:5000,heroDmg:800,heal:2000,ambush:300,adv:150,rounds:100};
+function recordBattle(s,result,st,o={}){
+ ensureProg(s);const S=s.st,add=(k,v)=>{S[k]=(S[k]||0)+v};st=st&&typeof st==='object'?st:{};
+ for(const k in st){const cap=STCAP[k]||(k.startsWith('a_')&&ARCHN[k.slice(2)]?150:0);if(!cap)continue;const v=Math.max(0,Math.min(cap,Math.floor(+st[k]||0)));if(v)add(k,v)}
+ const R=o.rules||{},win=result==='win';add('battles',1);if(o.pvp)add('pvpBattles',1);
+ if(o.gold)add('goldEarned',o.gold);
+ if(win){add('wins',1);add(o.pvp?'pvpWins':'botWins',1);if([16,36,52].includes(+R.deck))add('w'+R.deck,1);if(R.bonus===0)add('wNoB',1);if(+R.time===5)add('wFast',1);
+  if(st.flawless)add('flawless',1);if(st.how==='deck')add('deckWins',1);if(st.how==='ko')add('koWins',1);
+  const h=findIt(s,s.hero);if(h)add('hw_'+h.id,1);S.streak=(S.streak||0)+1;S.bestStreak=Math.max(S.bestStreak||0,S.streak)}
+ else if(result==='lose')S.streak=0;
 }
 const REWARD={win:[120,3],lose:[40,0],draw:[70,0]};
 // Все действия: меняют сохранение и возвращают результат или {err}
 const ACTIONS={
- daily(s,{},now=Date.now()){if(now-s.daily<DAILY_MS)return{err:'Награда ещё не готова'};s.daily=now;s.gold+=100;s.gems+=5;return{gold:100,gems:5}},
+ daily(s,{},now=Date.now()){if(now-s.daily<DAILY_MS)return{err:'Награда ещё не готова'};ensureProg(s,now);s.daily=now;s.gold+=100;s.gems+=5;s.st.dailies=(s.st.dailies||0)+1;s.st.goldEarned=(s.st.goldEarned||0)+100;return{gold:100,gems:5}},
  openCase(s,{id}){const c=CASES.find(x=>x.id===id);if(!c)return{err:'Нет такого сундука'};
   if(s.gold<c.cost[0]||s.gems<c.cost[1])return{err:'Не хватает '+(c.cost[0]?'золота':'кристаллов')};
-  s.gold-=c.cost[0];s.gems-=c.cost[1];const got=[];
-  for(let i=0;i<c.cnt;i++){let r=rollRar(c.odds);if(i===0&&c.guar&&RLIST.indexOf(r)<RLIST.indexOf(c.guar))r=c.guar;const[t,id2]=rollItem(c.pool,r);got.push(addItemTo(s,t,id2))}
+  ensureProg(s);s.gold-=c.cost[0];s.gems-=c.cost[1];const got=rollCase(s,c);s.st.cases=(s.st.cases||0)+1;
   return{got}},
  merge(s,{type,id,star}){star=+star;
-  const inUse=x=>s.deck.includes(x.iid)||s.hero===x.iid||Object.values(s.armor).includes(x.iid);
+  const inUse=x=>s.deck.includes(x.iid)||(s.presets||[]).some(P=>P.d.includes(x.iid))||s.hero===x.iid||Object.values(s.armor).includes(x.iid);
   const g=s.inv.filter(x=>x.type===type&&x.id===id&&x.star===star).sort((a,b)=>inUse(a)-inUse(b));
   if(star>=MAXSTAR||g.length<2)return{err:'Нечего соединять'};
   const[gone,keep]=g;s.inv=s.inv.filter(x=>x.iid!==gone.iid);keep.star++;
-  s.deck=s.deck.filter(x=>x!==gone.iid);if(s.hero===gone.iid)s.hero=keep.iid;SLOTS.forEach(([sl])=>{if(s.armor[sl]===gone.iid)s.armor[sl]=keep.iid});
+  ensureProg(s);s.st.merges=(s.st.merges||0)+1;s.deck=s.deck.filter(x=>x!==gone.iid);s.presets.forEach(P=>{P.d=P.d.filter(x=>x!==gone.iid)});if(s.hero===gone.iid)s.hero=keep.iid;SLOTS.forEach(([sl])=>{if(s.armor[sl]===gone.iid)s.armor[sl]=keep.iid});
   return{keep}},
- setDeck(s,{deck}){if(!Array.isArray(deck)||deck.length>DECK_N||new Set(deck).size!==deck.length)return{err:'Неверная колода'};
+ setDeck(s,{deck,slot}){ensureProg(s);if(!Array.isArray(deck)||deck.length>1000||new Set(deck).size!==deck.length)return{err:'Неверная колода'};
   const its=deck.map(i=>findIt(s,i));if(its.some(x=>!x||(x.type!=='unit'&&x.type!=='bonus')))return{err:'Неверная колода'};
-  if(its.filter(x=>x.type==='bonus').length>DECK_MAXB)return{err:'Слишком много бонусов'};s.deck=deck.slice();return{}},
- autoDeck(s){autoDeck(s);return{}},
+  slot=slot==null?s.pi:+slot;if(!s.presets[slot])return{err:'Нет пресета'};s.presets[slot].d=deck.slice();if(slot===s.pi)s.deck=deck.slice();return{}},
+ selPreset(s,{slot}){ensureProg(s);slot=+slot;if(!s.presets[slot])return{err:'Нет пресета'};s.pi=slot;s.deck=s.presets[slot].d.filter(i=>findIt(s,i));return{}},
+ editPreset(s,{slot,name,size}){ensureProg(s);const P=s.presets[+slot];if(!P)return{err:'Нет пресета'};if(name!=null)P.n=String(name).replace(/[<>&"]/g,'').trim().slice(0,18)||P.n;if(size!=null)P.size=[0,16,36,52].includes(+size)?+size:0;return{}},
+ claimQuest(s,{i},now=Date.now()){ensureProg(s,now);const q=s.q.list[+i];if(!q)return{err:'Нет задания'};const T=QUEST_BY_ID[q.id];
+  if(q.done)return{err:'Награда уже получена'};if(questProg(s,q)<T.n)return{err:'Задание ещё не выполнено'};q.done=1;s.st.quests=(s.st.quests||0)+1;return{got:giveRew(s,T.rew)}},
+ claimAch(s,{id}){ensureProg(s);const A=ACH_BY_ID[id];if(!A)return{err:'Нет достижения'};if(s.ach[id])return{err:'Уже получено'};if(!achDone(s,A))return{err:'Ещё не выполнено'};s.ach[id]=1;return{got:giveRew(s,A.rew)}},
+ claimAchAll(s){ensureProg(s);const got=[];let n=0;for(const A of ACH){if(n>=200)break;if(!s.ach[A.id]&&achDone(s,A)){s.ach[A.id]=1;got.push(giveRew(s,A.rew));n++}}
+  if(!n)return{err:'Нечего забирать'};const sum={gold:0,gems:0,items:[]};got.forEach(g=>{sum.gold+=g.gold||0;sum.gems+=g.gems||0;(g.items||[]).forEach(x=>sum.items.push(x))});sum.n=n;return{got:sum}},
+ autoDeck(s){ensureProg(s);autoDeck(s);return{}},
  setHero(s,{iid}){const h=findIt(s,iid);if(!h||h.type!=='hero')return{err:'Нет такого героя'};s.hero=iid;return{}},
  setArmor(s,{slot,iid}){if(!SLOTS.some(x=>x[0]===slot))return{err:'Нет слота'};if(!iid){s.armor[slot]=null;return{}}
   const a=findIt(s,iid);if(!a||a.type!=='armor'||ARMOR_BY_ID[a.id].slot!==slot)return{err:'Не подходит'};s.armor[slot]=iid;return{}},
- reward(s,{result}){const r=REWARD[result];if(!r)return{err:'Неверный результат'};s.gold+=r[0];s.gems+=r[1];if(result==='win')s.w++;if(result==='lose')s.l++;
+ reward(s,{result,st,rules}){const r=REWARD[result];if(!r)return{err:'Неверный результат'};s.gold+=r[0];s.gems+=r[1];if(result==='win')s.w++;if(result==='lose')s.l++;
+  recordBattle(s,result,st,{rules,gold:r[0],gems:r[1]});
   let drop=null;if(result==='win'&&Math.random()<.35){const[t,id]=rollItem('mix',rollRar([70,24,5,1]));drop=addItemTo(s,t,id)}
   return{gold:r[0],gems:r[1],drop}}
 };
-if(typeof module!=='undefined')module.exports={HEROES,UNITS,BONUS,ARMOR,CASES,ACTIONS,freshSave,deckValidOf,heroTotalOf,findIt,MAXSTAR,migrateSave};
+if(typeof module!=='undefined')module.exports={ensureProg,recordBattle,poolValid,ACH,QUESTS,HEROES,UNITS,BONUS,ARMOR,CASES,ACTIONS,freshSave,deckValidOf,heroTotalOf,findIt,MAXSTAR,migrateSave};

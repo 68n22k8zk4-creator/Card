@@ -48,7 +48,7 @@ function auth(req, res, next) {
   const t = (req.get('authorization') || '').replace(/^Bearer /, '');
   const key = db.tokens[t];
   if (!key || !db.users[key]) return res.status(401).json({ err: 'Нужно войти заново' });
-  req.user = db.users[key]; req.token = t; next();
+  req.user = db.users[key]; req.token = t; S.ensureProg(req.user.save); next();
 }
 
 app.get('/api/health', (req, res) => res.json({ ok: true }));
@@ -82,7 +82,7 @@ app.post('/api/logout', auth, (req, res) => { delete db.tokens[req.token]; persi
 app.get('/api/me', auth, (req, res) => res.json(publicUser(req.user)));
 
 /* ---------- действия с прогрессом: считает только сервер ---------- */
-const ALLOWED = ['daily', 'openCase', 'merge', 'setDeck', 'autoDeck', 'setHero', 'setArmor'];
+const ALLOWED = ['daily', 'openCase', 'merge', 'setDeck', 'autoDeck', 'setHero', 'setArmor', 'selPreset', 'editPreset', 'claimQuest', 'claimAch', 'claimAchAll'];
 app.post('/api/act/:name', auth, (req, res) => {
   const name = req.params.name;
   if (!ALLOWED.includes(name)) return res.status(404).json({ err: 'Нет такого действия' });
@@ -109,7 +109,7 @@ app.post('/api/battle/end', auth, (req, res) => {
   const day = new Date().toISOString().slice(0, 10), u = req.user;
   if (u.winDay !== day) { u.winDay = day; u.winCount = 0; }
   if (result === 'win' && ++u.winCount > MAX_WINS_PER_DAY) return res.status(429).json({ err: 'Лимит побед на сегодня' });
-  const r = S.ACTIONS.reward(u.save, { result });
+  const r = S.ACTIONS.reward(u.save, { result, st: req.body.st, rules: req.body.rules });
   if (r.err) return res.status(400).json(r);
   persist(); res.json({ ...r, save: u.save });
 });
@@ -130,27 +130,33 @@ function cleanRules(r) {
   return { deck: pick(r.deck, [16, 36, 52], 16), time: pick(r.time, [5, 10, 15, 30], 10), bonus: r.bonus === undefined || r.bonus ? 1 : 0,
     hp: pick(r.hp, [1, 1.5, 2], 1), turn: pick(r.turn, [30, 60, 90], 60), life: r.life ? 1 : 0 };
 }
-function loadout(u) {
+function loadout(u, rules) {
   const s = u.save, h = S.findIt(s, s.hero), T = S.heroTotalOf(s);
+  S.ensureProg(s);
+  // пресет под размер колоды из правил комнаты, иначе активный
+  const P = rules && s.presets.find(p => p.size === rules.deck && S.poolValid(s, p.d));
+  const ids = P ? P.d : s.deck;
   return { nick: u.nick, hero: { id: h.id, star: h.star }, hp: T.hp, def: T.def,
-    deck: s.deck.map(i => S.findIt(s, i)).filter(Boolean).map(x => ({ type: x.type, id: x.id, star: x.star })) };
+    deck: ids.map(i => S.findIt(s, i)).filter(Boolean).map(x => ({ type: x.type, id: x.id, star: x.star })) };
 }
-function pvpReward(u, result) {
+function pvpReward(u, result, st, rules) {
   const day = new Date().toISOString().slice(0, 10);
   if (u.pvpDay !== day) { u.pvpDay = day; u.pvpCount = 0; }
   if (++u.pvpCount > MAX_PVP_REWARDS) return { gold: 0, gems: 0, err: 'Лимит наград за бои с друзьями на сегодня' };
   const [g, m] = PVP_REWARD[result]; u.save.gold += g; u.save.gems += m;
   if (result === 'win') u.save.w++; if (result === 'lose') u.save.l++;
+  S.recordBattle(u.save, result, st, { pvp: 1, rules, gold: g, gems: m });
   return { gold: g, gems: m };
 }
 const send = (ws, o) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); };
-function finishRoom(room, hostResult, why) {
+function finishRoom(room, hostResult, why, st) {
+  st = Array.isArray(st) ? st : [];
   if (room.done) return; room.done = true; rooms.delete(room.code);
   const short = Date.now() - room.started < MIN_PVP_MS;
   const map = { 1: 'win', '-1': 'lose', 0: 'draw' };
-  for (const [ws, u, r] of [[room.host, room.hostUser, hostResult], [room.guest, room.guestUser, -hostResult]]) {
+  for (const [ws, u, r, sti] of [[room.host, room.hostUser, hostResult, st[0]], [room.guest, room.guestUser, -hostResult, st[1]]]) {
     if (!u || (why === 'left' && r < 0)) continue; // вышедший ничего не получает
-    const rew = short ? { gold: 0, gems: 0, err: 'Бой слишком короткий — награда не выдана' } : pvpReward(u, map[r]);
+    const rew = short ? { gold: 0, gems: 0, err: 'Бой слишком короткий — награда не выдана' } : pvpReward(u, map[r], sti, room.rules);
     send(ws, why === 'left' ? { t: 'left', reward: { t: 'reward', ...rew, save: u.save } } : { t: 'reward', ...rew, save: u.save });
   }
   persist();
@@ -181,14 +187,14 @@ wss.on('connection', ws => {
         if (!S.deckValidOf(ws.user.save)) return send(ws, { t: 'err', msg: 'Колода не собрана' });
         if (room) leaveRoom(ws);
         r.guest = ws; r.guestUser = ws.user; r.started = Date.now(); ws.room = r;
-        const a = loadout(r.hostUser), b = loadout(ws.user);
+        const a = loadout(r.hostUser, r.rules), b = loadout(ws.user, r.rules);
         send(r.host, { t: 'start', role: 'host', me: a, foe: b, rules: r.rules });
         send(ws, { t: 'start', role: 'guest', me: b, foe: a, rules: r.rules });
         return;
       }
       case 'sync': if (room && ws === room.host && !room.done) send(room.guest, m); return;
       case 'act': if (room && ws === room.guest && !room.done) send(room.host, { t: 'act', a: m.a }); return;
-      case 'end': if (room && ws === room.host && room.guest) finishRoom(room, Math.sign(+m.r || 0), 'end'); return;
+      case 'end': if (room && ws === room.host && room.guest) finishRoom(room, Math.sign(+m.r || 0), 'end', m.st); return;
       case 'leave': leaveRoom(ws); return;
     }
   });

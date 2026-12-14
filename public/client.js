@@ -170,13 +170,17 @@ function pickW(pool){const t=pool.reduce((s,x)=>s+RW[x.rar],0);let r=Math.random
 function mkUnit(t,star=1){const x=unitStats(t,star);return{uid:++uid,kind:'unit',t,star,id:t.id,fam:t.fam,name:t.name,cat:t.cat,rar:t.rar,lvl:RAR[t.rar].lvl,s:x.s,l:x.l,u:x.u,base:{s:x.s,l:x.l,u:x.u},maxHp:x.hp,hp:x.hp,armor:x.armor,lifeN:x.life,amb:x.ambush,armorB:0,buff:0,bon:{s:0,l:0,u:0},deaths:0,life:0,frozen:-1}}
 function mkBonus(b,star=1){const bb=bonusStar(b,star);return{uid:++uid,kind:'bonus',b:bb,star,id:b.id,name:b.name,rar:b.rar,tgt:b.tgt,fx:b.fx}}
 function mkDeck(star=1){const d=[],st=()=>Math.max(1,Math.min(MAXSTAR,Math.round(star+(Math.random()-.5)))),N=RULES.deck,nb=RULES.bonus?Math.round(N*5/16):0;for(let i=0;i<N-nb;i++)d.push(mkUnit(pickW(UNITS),st()));for(let i=0;i<nb;i++)d.push(mkBonus(pickW(BONUS),st()));return shuffle(d)}
-function expandDeck(items){let base=items.filter(Boolean);if(!RULES.bonus)base=base.filter(it=>it.type==='unit');if(!base.length)return [];const out=[],sh=shuffle(base.slice());for(let i=0;out.length<RULES.deck;i++)out.push(i<base.length?base[i]:sh[i%sh.length]);return shuffle(out.map(it=>it.type==='unit'?mkUnit(UNIT_BY_ID[it.id],it.star):mkBonus(BONUS_BY_ID[it.id],it.star)))}
+function expandDeck(items){const base=items.filter(Boolean),N=RULES.deck;
+ const us=shuffle(base.filter(it=>it.type==='unit')),bs=shuffle(base.filter(it=>it.type==='bonus'));if(!us.length)return [];
+ const nb=RULES.bonus?Math.min(bs.length,Math.round(N*6/16)):0,nu=N-nb,out=[];
+ for(let i=0;i<nu;i++)out.push(us[i%us.length]);for(let i=0;i<nb;i++)out.push(bs[i]);
+ return shuffle(out.map(it=>it.type==='unit'?mkUnit(UNIT_BY_ID[it.id],it.star):mkBonus(BONUS_BY_ID[it.id],it.star)))}
 function myDeck(){return expandDeck(SAVE.deck.map(inv))}
 function mkPlayer(hero,bot,hp,def,pile){hp=Math.round(hp*RULES.hp);return{hero,name:hero.name,bot,heroHp:hp,heroMax:hp,heroDef:def,pile,hand:[],out:0,front:Array(COLS).fill(null),back:Array(COLS).fill(null),adv:Array(COLS).fill(null),hasteNext:false,shield:-1}}
 function deckFrom(lo){return expandDeck(lo.deck)}
 function newGamePvp(me,foe){
  const mk=(lo,bot)=>{const P=mkPlayer(HERO_BY_ID[lo.hero.id],bot,lo.hp,lo.def,deckFrom(lo));P.nick=lo.nick;return P};
- const g={round:0,turn:-1,over:false,prio:null,forced:null,lastPrio:[],sel:null,end:Date.now()+RULES.time*60000,timeUp:false,avg:1,p:[mk(me,false),mk(foe,false)]};
+ const g={round:0,turn:-1,over:false,prio:null,forced:null,lastPrio:[],sel:null,end:Date.now()+RULES.time*60000,timeUp:false,avg:1,st:[{},{}],p:[mk(me,false),mk(foe,false)]};
  g.p[1].remote=true;
  g.p.forEach(P=>{while(P.hand.length<HAND&&P.pile.length)P.hand.push(P.pile.pop())});
  return g;
@@ -186,12 +190,13 @@ function newGame(){
  const hi=inv(SAVE.hero),h=HERO_BY_ID[hi.id],T=heroTotal(),others=HEROES.filter(x=>x.id!==h.id);
  const its=SAVE.deck.map(inv).filter(Boolean),avg=its.reduce((s,x)=>s+x.star,0)/its.length||1;
  const bh=others[rnd(others.length)],bs=Math.max(1,Math.round(hi.star));
- const g={round:0,turn:-1,over:false,prio:null,forced:null,lastPrio:[],sel:null,end:Date.now()+RULES.time*60000,timeUp:false,avg,
+ const g={round:0,turn:-1,over:false,prio:null,forced:null,lastPrio:[],sel:null,end:Date.now()+RULES.time*60000,timeUp:false,avg,st:[{},{}],
   p:[mkPlayer(h,false,T.hp,T.def,myDeck()),mkPlayer(bh,true,heroHp(bh,bs)+Math.round(T.hp-heroHp(h,hi.star))*.8|0,Math.max(0,T.def-1),mkDeck(avg))]};
  g.p[0].nick=NET.nick||'Ты';g.p[1].nick='Бот · '+BOTNICKS[rnd(BOTNICKS.length)];
  g.p.forEach(P=>{while(P.hand.length<HAND&&P.pile.length)P.hand.push(P.pile.pop())});
  return g;
 }
+const stat=(pi,k,v=1)=>{if(G&&G.st&&v>0)G.st[pi][k]=(G.st[pi][k]||0)+v};
 const val=(c,k)=>Math.max(0,c[k]+c.buff+c.bon[k]);
 const onField=P=>[...P.front,...P.back,...P.adv].filter(Boolean);
 function locate(u){
@@ -375,36 +380,36 @@ async function spellAnim(b,targetEl,heroEl){
 function removeFromHand(P,c){P.hand=P.hand.filter(x=>x.uid!==c.uid)}
 async function placeUnit(pi,c,l){
  const P=G.p[pi],E=G.p[1-pi],z=c.cat==='melee'?'front':'back';
- removeFromHand(P,c);c.life=1+lifeOf(c)+RULES.life;P[z][l]=c;
+ removeFromHand(P,c);c.life=1+lifeOf(c)+RULES.life;P[z][l]=c;stat(pi,'played');stat(pi,c.cat);stat(pi,'a_'+c.fam);
  renderRows();renderHero(pi);if(pi===0)renderTray();
  emit('place',{uid:c.uid},1);sfx('place');await placeAnim(cardEl(c.uid));
  if(z==='front'&&E.adv[l]){
   const t=E.adv[l],d=ambushOf(c);await sleep(150);
   await attackAnim(c,cardEl(c.uid),cardEl(t.uid));
-  t.hp-=d;sfx('hit');floatText(cardEl(t.uid),'-'+d);shake(cardEl(t.uid));toast('Засада!');emit('toast',{text:'Засада!'});emit('state',{},1);
+  t.hp-=d;stat(pi,'ambush',d);stat(pi,'dmg',d);sfx('hit');floatText(cardEl(t.uid),'-'+d);shake(cardEl(t.uid));toast('Засада!');emit('toast',{text:'Засада!'});emit('state',{},1);
   await sleep(200);await processDeaths();renderRows();
  }
 }
 function advance(pi,l){
  const P=G.p[pi],c=P.front[l];if(!c||P.adv[l])return;
- P.front[l]=null;P.adv[l]=c;sfx('swing');renderRows();emit('adv',{uid:c.uid,pi},1);
+ P.front[l]=null;P.adv[l]=c;stat(pi,'adv');sfx('swing');renderRows();emit('adv',{uid:c.uid,pi},1);
  const el=cardEl(c.uid);if(el&&FXON())el.animate([{translate:`0 ${pi?-90:90}px`,opacity:.3},{translate:'0 0',opacity:1}],{duration:380/CFG.speed,easing:'ease-out'});
  if(pi===1)toast(`${c.name} наступает`);
 }
 async function castSpell(pi,c,tu){
- const P=G.p[pi],E=G.p[1-pi],b=c.b,v=b.v;removeFromHand(P,c);b._pi=pi;sfx('spell');
+ const P=G.p[pi],E=G.p[1-pi],b=c.b,v=b.v;removeFromHand(P,c);b._pi=pi;sfx('spell');stat(pi,'bonuses');
  const t=tu!=null?locate(tu):null,tc=t&&t.c;
  emit('spell',{pi,id:c.id,star:c.star,tuid:tu},1);
  if(pi===1)toast('Враг: '+b.name);
  await spellAnim(b,tc?cardEl(tc.uid):null,b.fx==='hstrike'?$('h'+(1-pi)).querySelector('.av'):b.fx==='hheal'||b.fx==='herosh'||b.fx==='haste'?$('h'+pi).querySelector('.av'):null);
- const ft=(x,s,cl)=>floatText(cardEl(x.uid),s,cl);
+ const ft=(x,s,cl)=>{const n=parseInt(String(s).replace(/[^0-9]/g,''))||0;if(cl==='heal')stat(pi,'heal',n);else if(!cl&&String(s)[0]==='-')stat(pi,'dmg',n);floatText(cardEl(x.uid),s,cl)};
  switch(b.fx){
   case'heal':tc.hp+=v;renderRows();ft(tc,'+'+v,'heal');break;
   case'rage':tc.buff+=v;renderRows();ft(tc,`+${v} ко всем`,'buff');break;
   case'stat':tc.bon[b.stat]+=v;renderRows();ft(tc,`+${v} ${STA[b.stat]}`,'buff');break;
   case'haste':P.hasteNext=true;break;
   case'fire':tc.hp-=v;renderRows();ft(tc,'-'+v);shake(cardEl(tc.uid));break;
-  case'hstrike':if(E.shield===G.round){floatText($('h'+(1-pi)),'блок','info')}else{E.heroHp-=Math.max(1,v-E.heroDef);sfx('hero');shake($('h'+(1-pi)));floatText($('h'+(1-pi)).querySelector('.av'),'-'+v)}break;
+  case'hstrike':if(E.shield===G.round){floatText($('h'+(1-pi)),'блок','info')}else{E.heroHp-=Math.max(1,v-E.heroDef);stat(pi,'heroDmg',Math.max(1,v-E.heroDef));sfx('hero');shake($('h'+(1-pi)));floatText($('h'+(1-pi)).querySelector('.av'),'-'+v)}break;
   case'hheal':P.heroHp=Math.min(P.heroMax,P.heroHp+v);floatText($('h'+pi).querySelector('.av'),'+'+v,'heal');break;
   case'armor':tc.armorB+=v;renderRows();ft(tc,`+${v} броня`,'buff');break;
   case'life':tc.life+=v;renderRows();ft(tc,`+${v} раунд`,'buff');break;
@@ -584,7 +589,7 @@ async function processDeaths(){
   for(const z of['front','back','adv'])for(let l=0;l<COLS;l++){const c=P[z][l];if(!c||c.hp>0)continue;
    for(const[s]of ST)c[s]=Math.max(0,c[s]-1);
    c.deaths++;resetCard(c);
-   const burned=ST.every(([s])=>c[s]<=0);
+   const burned=ST.every(([s])=>c[s]<=0);stat(1-pi,'kills');if(burned)stat(1-pi,'burned');
    await killAnim(c,burned);P[z][l]=null;
    if(burned){sfx('burn');toast(`${c.name} сгорает!`);emit('toast',{text:`${c.name} сгорает!`});P.out++}
    else{sfx('death');P.pile.splice(rnd(P.pile.length+1),0,c)}
@@ -605,8 +610,8 @@ async function resolveRound(){
   await attackAnim(at.src,fromEl,toEl);
   if(at.hero){
    if(G.p[at.tp].shield===G.round){floatText(toEl,'блок','info');ring(center(toEl).x,center(toEl).y,BCOL.herosh,120)}
-   else{const dd=Math.max(1,at.dmg-G.p[at.tp].heroDef);G.p[at.tp].heroHp-=dd;sfx('hero');shake($('h'+at.tp));floatText(toEl,'-'+dd);renderHero(at.tp)}
-  }else{const d=Math.max(1,at.dmg-armorOf(at.tgt));at.tgt.hp-=d;sfx(d>=8?'crit':'hit');
+   else{const dd=Math.max(1,at.dmg-G.p[at.tp].heroDef);G.p[at.tp].heroHp-=dd;stat(1-at.tp,'heroDmg',dd);sfx('hero');shake($('h'+at.tp));floatText(toEl,'-'+dd);renderHero(at.tp)}
+  }else{const d=Math.max(1,at.dmg-armorOf(at.tgt));at.tgt.hp-=d;stat(1-at.tp,'dmg',d);sfx(d>=8?'crit':'hit');
    const hp=toEl&&toEl.querySelector('.hp');if(hp)hp.textContent=Math.max(0,at.tgt.hp);
    shake(toEl);floatText(toEl,'-'+d)}
   emit('state',{quiet:1},1);
@@ -679,23 +684,32 @@ function rulesHTML(R){const seg=(a,v,o)=>`<div class="seg">${o.map(([x,n])=>`<bu
  <p>ХП героев</p>${seg('hp',R.hp,[[1,'Обычное'],[1.5,'×1.5'],[2,'×2']])}
  <p>Время на ход</p>${seg('turn',R.turn,[[30,'30 с'],[60,'60 с'],[90,'90 с']])}
  <p>Карта на поле</p>${seg('life',R.life,[[0,'1–2 раунда'],[1,'+1 раунд']])}
- <p class="hint2">Если в колоде меньше карт, чем выбрано, она добивается копиями твоих же карт.</p>`}
+ <p>Пресет колоды</p><div class="seg wrap" id="mpSeg">${mpSegHTML()}</div>
+ <p class="hint2">Карты для боя берутся случайно из пула пресета. Если в пуле меньше карт, чем нужно, добавляются копии твоих карт.</p>`}
+function mpSegHTML(){ensureProg(SAVE);return SAVE.presets.map((P,i)=>{const ok=poolValid(SAVE,P.d);return `<button data-mp="${i}" class="${i===SAVE.pi?'on':''} ${ok?'':'off'}">${esc(P.n)}<small>${presetTag(P)} · ${P.d.length}</small></button>`}).join('')}
+async function pickPreset(i){if(i===SAVE.pi)return;try{await act('selPreset',{slot:i})}catch(e){fail(e)}const m=$('mpSeg');if(m)m.innerHTML=mpSegHTML()}
 function rulesDesc(R){return `${R.deck} карт · ${R.time} мин · ${R.bonus?'с бонусами':'без бонусов'} · ХП ×${R.hp} · ход ${R.turn} с${R.life?' · +1 раунд на поле':''}`}
 let rulesNext=null;
 function openMatchRules(next,title){rulesNext=next;showModal(`<h2>${title||'Правила боя'}</h2>${rulesHTML(RULES)}<div class="act"><button class="btn ghost" data-a="close">Отмена</button><button class="btn" data-a="rulesgo">В бой</button></div>`)}
-$('mbox').addEventListener('click',e=>{const b=e.target.closest('[data-ra]');if(b){sfx('click');RULES[b.dataset.ra]=+b.dataset.v;RULES=normRules(RULES);CFG.rules=RULES;CFG.time=RULES.time;saveCfg();b.parentNode.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));return}
- const g=e.target.closest('[data-a="rulesgo"]');if(g&&rulesNext){sfx('click');const f=rulesNext;rulesNext=null;hideModal();f()}});
+$('mbox').addEventListener('click',e=>{const b=e.target.closest('[data-ra]');if(b){sfx('click');RULES[b.dataset.ra]=+b.dataset.v;RULES=normRules(RULES);CFG.rules=RULES;CFG.time=RULES.time;saveCfg();b.parentNode.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));
+  if(b.dataset.ra==='deck'){const i=SAVE.presets.findIndex(P=>P.size===RULES.deck&&poolValid(SAVE,P.d));if(i>=0)pickPreset(i)}return}
+ const mp=e.target.closest('[data-mp]');if(mp){sfx('click');pickPreset(+mp.dataset.mp);return}
+ const g=e.target.closest('[data-a="rulesgo"]');if(g&&rulesNext&&!deckValid()){toast('Пресет не собран — выбери другой или собери в «Колоде»');return}
+ if(g&&rulesNext){sfx('click');const f=rulesNext;rulesNext=null;hideModal();f()}});
 async function startGame(){
- if(!deckValid()){showModal(`<h2>Колода не собрана</h2><p>Нужно ${DECK_N} карт: минимум ${DECK_MINU} бойцов и не больше ${DECK_MAXB} бонусов.</p><div class="act"><button class="btn ghost" data-a="close">Закрыть</button><button class="btn" data-a="todeck">К колоде</button></div>`);return}
+ if(!deckValid()){showModal(`<h2>Колода не собрана</h2><p>В пресете нужно минимум ${POOL_MIN} карт, из них ${POOL_MINU} бойцов. В бою из колоды случайно берётся столько карт, сколько выбрано в правилах.</p><div class="act"><button class="btn ghost" data-a="close">Закрыть</button><button class="btn" data-a="todeck">К колоде</button></div>`);return}
  ac();BATTLE_ID=null;
  if(NET.online){try{BATTLE_ID=(await api('/api/battle/start',{})).bid}catch(e){fail(e);return}}
  MODE='bot';uid=0;G=newGame();resolveAct=null;busy=false;
  hideScreens();$('menu').classList.add('hide');$('game').classList.remove('hide');$('tTimer').style.color='';
  setPrio(null);renderAll();clearInterval(timerInt);timerInt=setInterval(tickTimer,500);tickTimer();loop();
 }
+let LAST_ST={};
+function battleStats(r){return[0,1].map(pi=>{const o=Object.assign({},G.st?G.st[pi]:{}),P=G.p[pi],E=G.p[1-pi],won=pi===0?r>0:r<0;o.rounds=G.round;if(won){o.flawless=P.heroHp>=P.heroMax?1:0;o.how=E.heroHp<=0?'ko':!P.pile.length?'deck':''}return o})}
 function finish(r,why){
  if(G.over)return;G.over=true;resolveAct=null;clearInterval(timerInt);clearTimeout(turnTimer);renderHero(0);renderHero(1);
- if(MODE==='host'){emit('end',{r,why});netSend({t:'end',r})}
+ const ST2=battleStats(r);LAST_ST=ST2[0];
+ if(MODE==='host'){emit('end',{r,why});netSend({t:'end',r,st:ST2})}
  sfx(r>0?'win':'lose');
  const result=r>0?'win':r<0?'lose':'draw';
  if(r>0&&FXON())for(let i=0;i<4;i++)setTimeout(()=>burst(innerWidth*(.2+Math.random()*.6),innerHeight*(.2+Math.random()*.4),['#f3d69c','#e04450','#5aa6e6','#7ee29a'][i],26,120),i*220);
@@ -707,7 +721,7 @@ function finish(r,why){
 }
 async function giveReward(result){
  let r;
- try{r=MODE!=='bot'?await pvpReward():NET.online?await api('/api/battle/end',{bid:BATTLE_ID,result}):ACTIONS.reward(SAVE,{result});if(r.save)SAVE=r.save;persist()}
+ try{r=MODE!=='bot'?await pvpReward():NET.online?await api('/api/battle/end',{bid:BATTLE_ID,result,st:LAST_ST,rules:RULES}):ACTIONS.reward(SAVE,{result,st:LAST_ST,rules:RULES});if(r.save)SAVE=r.save;persist()}
  catch(e){const el=$('rew');if(el)el.innerHTML=`<span style="font-size:14px;color:var(--dim)">${e.message}</span>`;return}
  const el=$('rew');if(el)el.innerHTML=`${COIN}+${r.gold} ${r.gems?GEM+'+'+r.gems:''}`;
  const d=$('drop');if(d&&r.drop)d.innerHTML=`<p style="text-align:center">Трофей:</p><div class="bigcard sm">${itemCard(r.drop)}</div>`;
@@ -849,8 +863,46 @@ function renderWallet(){
  if(!SAVE)return;
  document.querySelectorAll('.wallet').forEach(w=>w.innerHTML=`<span>${COIN}<b>${SAVE.gold}</b></span><span>${GEM}<b>${SAVE.gems}</b></span>`);
  const d=$('bDaily');if(d){const left=DAILY_MS-(Date.now()-SAVE.daily),ready=left<=0;d.classList.toggle('ready',ready);d.textContent=ready?'Забрать ежедневную награду':'Награда через '+Math.ceil(left/3600e3)+' ч'}
+ updBadges();
  const h=inv(SAVE.hero);if(h&&$('menuHero')){const T=heroTotal();$('menuHero').innerHTML=`<div class="mh-av">${heroArtImg(h.id)}</div><div><b>${HERO_BY_ID[h.id].name}</b> ${stars(h.star)}<br><span>${NET.nick?NET.nick+' · ':''}ХП ${T.hp} · защита ${T.def} · колода ${deckValid()?'готова':'не собрана'}</span></div>`}
 }
+
+/* ---- задания и достижения ---- */
+const CASEN={wood:'Деревянный сундук',silver:'Серебряный сундук',gold:'Золотой сундук',bonus:'Сундук бонусов'};
+const RARN={rare:'редкая',epic:'эпическая',leg:'легендарная',common:'обычная'};
+const rewHTML=r=>[r.g?`<span>${COIN}${r.g}</span>`:'',r.c?`<span>${GEM}${r.c}</span>`:'',r.card?`<span style="color:${RAR[r.card].c}">карта: ${RARN[r.card]}</span>`:'',r.case?`<span>${CASEN[r.case]}</span>`:''].join('');
+function achReady(){ensureProg(SAVE);let n=0;for(const A of ACH)if(!SAVE.ach[A.id]&&achDone(SAVE,A))n++;return n}
+function questReady(){ensureProg(SAVE);return SAVE.q.list.filter(q=>!q.done&&questProg(SAVE,q)>=QUEST_BY_ID[q.id].n).length}
+function updBadges(){if(!$('qBadge'))return;const q=questReady(),a=achReady();$('qBadge').textContent=q;$('qBadge').classList.toggle('hide',!q);$('aBadge').textContent=a>99?'99+':a;$('aBadge').classList.toggle('hide',!a)}
+function showGot(g,title){const its=(g.items||[]);sfx('win');
+ showModal(`<h2>${title||'Награда'}</h2><div class="rew">${g.gold?COIN+'+'+g.gold:''} ${g.gems?GEM+'+'+g.gems:''}</div>${g.case?`<p style="text-align:center">${g.case}</p>`:''}${its.length?`<div class="grid gotgrid">${its.map(it=>`<div class="gc">${itemCard(it)}</div>`).join('')}</div>`:''}<div class="act"><button class="btn" data-a="close">Отлично</button></div>`)}
+function renderQuests(){ensureProg(SAVE);
+ const nx=new Date();nx.setUTCHours(24,0,0,0);const ms=nx-Date.now();
+ $('qInfo').innerHTML=`Каждый день — 3 новых задания: лёгкое, среднее и сложное. Новые через <b>${Math.floor(ms/3600e3)} ч ${Math.floor(ms/60e3)%60} мин</b>.`;
+ $('qList').innerHTML=SAVE.q.list.map((q,i)=>{const T=QUEST_BY_ID[q.id],p=Math.min(T.n,questProg(SAVE,q)),ok=p>=T.n;
+  return `<div class="qi ${q.done?'got':ok?'ready':''}"><h4>${T.d}<span class="lv lv${T.lv}">${['лёгкое','среднее','сложное'][T.lv]}</span></h4><button data-q="${i}" ${q.done||!ok?'disabled':''}>${q.done?'Получено':ok?'Забрать':p+' / '+T.n}</button><div class="rw">${rewHTML(T.rew)}</div><div class="bar"><i style="width:${p/T.n*100}%"></i></div></div>`}).join('');
+}
+$('qList').onclick=async e=>{const b=e.target.closest('[data-q]');if(!b||b.disabled)return;b.disabled=true;try{const r=await act('claimQuest',{i:+b.dataset.q});showGot(r.got,'Задание выполнено')}catch(er){fail(er)}renderQuests();renderWallet()};
+let achCat='bat',achShow='all';
+function renderAch(){ensureProg(SAVE);
+ const got=Object.keys(SAVE.ach).length,rd=achReady();
+ $('achN').innerHTML=`Получено <b>${got}</b> из ${ACH.length}`;$('bAchAll').textContent=rd?`Забрать всё (${rd})`:'Забрать всё';$('bAchAll').disabled=!rd;
+ $('achTabs').innerHTML=ACH_CATS.map(([k,n])=>{const c=ACH.filter(A=>A.cat===k&&!SAVE.ach[A.id]&&achDone(SAVE,A)).length;return `<button data-c="${k}" class="${k===achCat?'on':''}">${n}${c?`<i class="badge">${c}</i>`:''}</button>`}).join('');
+ document.querySelectorAll('#achShow button').forEach(b=>b.classList.toggle('on',b.dataset.s===achShow));
+ let L=ACH.filter(A=>A.cat===achCat).map(A=>({A,v:achVal(SAVE,A),g:!!SAVE.ach[A.id]}));
+ L=L.filter(x=>achShow==='all'||(achShow==='got'?x.g:achShow==='ready'?!x.g&&x.v>=x.A.n:!x.g&&x.v<x.A.n));
+ // в «Все» показываем по ключу: полученные свёрнуто, ближайшие 3 невыполненных ступени
+ if(achShow==='all'){const seen={};L=L.filter(x=>{if(x.g||x.v>=x.A.n)return true;seen[x.A.k]=(seen[x.A.k]||0)+1;return x.A.k==='seen'||seen[x.A.k]<=3})}
+ L.sort((a,b)=>((b.v>=b.A.n&&!b.g)-(a.v>=a.A.n&&!a.g))||(a.g-b.g));
+ const shown=L.slice(0,300);
+ $('achList').innerHTML=shown.map(({A,v,g})=>{const ok=v>=A.n;return `<div class="qi ${g?'got':ok?'ready':''}"><h4>${A.t}</h4><button data-ach="${A.id}" ${g||!ok?'disabled':''}>${g?'Получено':ok?'Забрать':Math.min(v,A.n)+' / '+A.n}</button><div class="rw"><span style="color:#cdbf9c">${A.d}</span>${rewHTML(A.rew)}</div><div class="bar"><i style="width:${Math.min(1,v/A.n)*100}%"></i></div></div>`}).join('')+(L.length>300?`<p class="hint2">И ещё ${L.length-300}…</p>`:'')||'<p class="hint2">Здесь пока пусто.</p>';
+}
+$('achTabs').onclick=e=>{const b=e.target.closest('[data-c]');if(b){sfx('click');achCat=b.dataset.c;renderAch()}};
+$('achShow').onclick=e=>{const b=e.target.closest('[data-s]');if(b){sfx('click');achShow=b.dataset.s;renderAch()}};
+$('achList').onclick=async e=>{const b=e.target.closest('[data-ach]');if(!b||b.disabled)return;b.disabled=true;try{const r=await act('claimAch',{id:b.dataset.ach});showGot(r.got,ACH_BY_ID[b.dataset.ach].t)}catch(er){fail(er)}renderAch();renderWallet()};
+$('bAchAll').onclick=async()=>{try{const r=await act('claimAchAll');showGot(r.got,`Достижений: ${r.got.n}`)}catch(er){fail(er)}renderAch();renderWallet()};
+$('bQuest').onclick=()=>{ac();sfx('click');renderQuests();showScreen('questScr')};
+$('bAch').onclick=()=>{ac();sfx('click');renderAch();showScreen('achScr')};
 
 /* ---- карточки предметов ---- */
 function itemCard(it,extra=''){
@@ -910,26 +962,43 @@ $('forgeList').onclick=async e=>{const b=e.target.closest('[data-merge]');if(!b|
  renderForge();
 };
 
-/* ---- колода ---- */
-let deckTab='unit';
+/* ---- колода: пресеты, фильтры ---- */
+let deckTab='unit',DF={cat:'all',sort:'power',arch:'all',show:'all'};
+const RORD={common:0,rare:1,epic:2,leg:3};
+function presetTag(P){return P.size?P.size+' карт':'любые'}
 function renderDeck(){
- document.querySelectorAll('#deckTabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===deckTab));
- const items=SAVE.deck.map(inv).filter(Boolean),u=items.filter(x=>x.type==='unit').length,b=items.length-u;
- $('deckInfo').innerHTML=`В колоде <b>${items.length}/${DECK_N}</b> · бойцов ${u} (мин. ${DECK_MINU}) · бонусов ${b} (макс. ${DECK_MAXB}) ${deckValid()?'<span class="okk">готова</span>':'<span class="bad">не готова</span>'}`;
- const list=SAVE.inv.filter(x=>x.type===deckTab).sort((a,c)=>(SAVE.deck.includes(c.iid)-SAVE.deck.includes(a.iid))||itemPower(c)-itemPower(a));
- $('deckGrid').innerHTML=list.map(it=>`<div class="gc ${SAVE.deck.includes(it.iid)?'indeck':''}" data-iid="${it.iid}">${itemCard(it)}</div>`).join('')||'<p class="hint2">Нет карт.</p>';
+ ensureProg(SAVE);
+ document.querySelectorAll('#deckTabs [data-t]').forEach(b=>b.classList.toggle('on',b.dataset.t===deckTab));
+ $('presetBar').innerHTML=SAVE.presets.map((P,i)=>`<button data-ps="${i}" class="${i===SAVE.pi?'on':''}"><b>${esc(P.n)}</b><span>${presetTag(P)} · ${P.d.length}</span></button>`).join('');
+ const P=SAVE.presets[SAVE.pi],items=SAVE.deck.map(inv).filter(Boolean),u=items.filter(x=>x.type==='unit').length,b=items.length-u;
+ $('deckInfo').innerHTML=`<b>${esc(P.n)}</b> — в пуле <b>${items.length}</b> карт · бойцов ${u} · бонусов ${b} ${deckValid()?'<span class="okk">готов</span>':`<span class="bad">нужно ≥${POOL_MIN} карт и ≥${POOL_MINU} бойцов</span>`}<br><span style="font-size:12px">В бою из пула случайно берётся столько карт, сколько задано правилами (лишние — копии). Бонусов не больше 6 на 16 карт.</span>
+ <div class="pset"><span>Для боёв:</span>${[0,16,36,52].map(z=>`<button data-psz="${z}" class="${(P.size||0)===z?'on':''}">${z?z:'любые'}</button>`).join('')}<button data-pren="1">Переименовать</button></div>`;
+ $('deckFilt').classList.toggle('hide',deckTab!=='unit');
+ document.querySelectorAll('#deckFilt [data-fc]').forEach(x=>x.classList.toggle('on',x.dataset.fc===DF.cat));
+ let list=SAVE.inv.filter(x=>x.type===deckTab);
+ if(deckTab==='unit'){if(DF.cat!=='all')list=list.filter(x=>UNIT_BY_ID[x.id].cat===DF.cat);if(DF.arch!=='all')list=list.filter(x=>UNIT_BY_ID[x.id].fam===DF.arch)}
+ if(DF.show==='in')list=list.filter(x=>SAVE.deck.includes(x.iid));if(DF.show==='out')list=list.filter(x=>!SAVE.deck.includes(x.iid));
+ const key=it=>{const t=tmpl(it);if(it.type!=='unit'||DF.sort==='power')return DF.sort==='rar'?RORD[t.rar]*10+it.star:itemPower(it);if(DF.sort==='rar')return RORD[t.rar]*10+it.star;if(DF.sort==='star')return it.star;const x=unitStats(t,it.star);return DF.sort==='hp'?x.hp:x[DF.sort]};
+ list.sort((a,c)=>key(c)-key(a)||(SAVE.deck.includes(c.iid)-SAVE.deck.includes(a.iid)));
+ $('deckN').textContent=list.length+' шт.';
+ $('deckGrid').innerHTML=list.map(it=>`<div class="gc ${SAVE.deck.includes(it.iid)?'indeck':''}" data-iid="${it.iid}">${itemCard(it)}</div>`).join('')||'<p class="hint2">Нет карт под фильтр.</p>';
 }
+const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);
+async function saveDeck(deck){const old=SAVE.deck;SAVE.deck=deck;SAVE.presets[SAVE.pi].d=deck.slice();renderDeck();
+ try{await act('setDeck',{deck,slot:SAVE.pi})}catch(e){SAVE.deck=old;SAVE.presets[SAVE.pi].d=old.slice();fail(e)}renderDeck()}
 $('deckTabs').onclick=async e=>{const b=e.target.closest('[data-t]');if(b){sfx('click');deckTab=b.dataset.t;renderDeck()}};
 $('bAuto').onclick=async()=>{sfx('click');try{await act('autoDeck')}catch(e){fail(e)}renderDeck()};
-$('deckGrid').onclick=async e=>{const g=e.target.closest('[data-iid]');if(!g)return;const iid=+g.dataset.iid,it=inv(iid);let deck=SAVE.deck.slice();
- if(deck.includes(iid))deck=deck.filter(x=>x!==iid);
- else{const items=deck.map(inv),b=items.filter(x=>x.type==='bonus').length;
-  if(items.length>=DECK_N){toast('Колода полная — убери карту');return}
-  if(it.type==='bonus'&&b>=DECK_MAXB){toast('Максимум '+DECK_MAXB+' бонусов');return}
-  deck.push(iid)}
- sfx('click');const old=SAVE.deck;SAVE.deck=deck;renderDeck();
- try{await act('setDeck',{deck})}catch(e){SAVE.deck=old;fail(e)}renderDeck();
-};
+$('bAllIn').onclick=()=>{sfx('click');const vis=[...document.querySelectorAll('#deckGrid [data-iid]')].map(g=>+g.dataset.iid);saveDeck([...new Set([...SAVE.deck,...vis])])};
+$('bClear').onclick=()=>{sfx('click');const vis=new Set([...document.querySelectorAll('#deckGrid [data-iid]')].map(g=>+g.dataset.iid));saveDeck(SAVE.deck.filter(i=>!vis.has(i)))};
+$('deckFilt').onclick=e=>{const b=e.target.closest('[data-fc]');if(b){sfx('click');DF.cat=b.dataset.fc;renderDeck()}};
+$('deckFilt').onchange=e=>{const t=e.target;if(t.id==='fSort')DF.sort=t.value;if(t.id==='fArch')DF.arch=t.value;if(t.id==='fShow')DF.show=t.value;renderDeck()};
+$('fArch').innerHTML='<option value="all">Все виды</option>'+Object.entries(ARCH).map(([k,v])=>`<option value="${k}">${v}</option>`).join('');
+$('presetBar').onclick=async e=>{const b=e.target.closest('[data-ps]');if(!b)return;sfx('click');try{await act('selPreset',{slot:+b.dataset.ps})}catch(er){fail(er)}renderDeck()};
+$('deckInfo').onclick=async e=>{const z=e.target.closest('[data-psz]'),rn=e.target.closest('[data-pren]');
+ if(z){sfx('click');try{await act('editPreset',{slot:SAVE.pi,size:+z.dataset.psz})}catch(er){fail(er)}renderDeck()}
+ if(rn){const n=prompt('Название пресета',SAVE.presets[SAVE.pi].n);if(n){try{await act('editPreset',{slot:SAVE.pi,name:n})}catch(er){fail(er)}renderDeck()}}};
+$('deckGrid').onclick=async e=>{const g=e.target.closest('[data-iid]');if(!g)return;const iid=+g.dataset.iid;let deck=SAVE.deck.slice();
+ deck=deck.includes(iid)?deck.filter(x=>x!==iid):[...deck,iid];sfx('click');saveDeck(deck)};
 
 /* ---- герой и снаряжение ---- */
 function renderHeroScr(){
